@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+* `enableServiceLinks` controls Service environment variable injection for workload Pod specs. Set it in `generic`, workload-family `*General`, or individual workload values.
+
 ## [3.2.5] - November 27, 2026
 
 ### Added
