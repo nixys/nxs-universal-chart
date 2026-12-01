@@ -353,6 +353,7 @@ These tables list only fields that are unique to a workload family. Shared knobs
 | `statefulSets.<name>.replicas` | `replicas: 2` | Kubernetes default (`1`) | Number of desired StatefulSet replicas. The field is omitted when unset, and also when an enabled `hpas.<name>` entry targets this StatefulSet (`scaleTargetRef.kind: StatefulSet`), so the HPA keeps ownership of the replica count across Helm upgrades. |
 | `statefulSets.<name>.strategy` | `strategy.type: RollingUpdate` | `n/a` | StatefulSet update strategy. |
 | `statefulSets.<name>.serviceName` | `serviceName: headless` | `<resource key>` | Governing service name used by StatefulSet. |
+| `statefulSets.<name>.podManagementPolicy` | `podManagementPolicy: Parallel` | Kubernetes default (`OrderedReady`) | Controls pod creation and deletion during scaling. Accepts `OrderedReady` or `Parallel`. The chart omits the field when unset. Kubernetes does not allow changing the policy on an existing StatefulSet. |
 | `statefulSets.<name>.minReadySeconds` | `minReadySeconds: 10` | `n/a` | Minimum ready time per pod. |
 | `statefulSets.<name>.volumeClaimTemplates` | `volumeClaimTemplates: [{...}]` | `n/a` | PVC templates for StatefulSet pods. |
 | `statefulSets.<name>.revisionHistoryLimit` | `revisionHistoryLimit: 3` | `n/a` | Number of old ControllerRevisions retained for rollback. Defaults to the Kubernetes default (10) when unset; falls back to `statefulSetsGeneral.revisionHistoryLimit`. |

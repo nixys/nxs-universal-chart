@@ -1585,6 +1585,10 @@
             "serviceName": {
               "$ref": "#/definitions/stringValue"
             },
+            "podManagementPolicy": {
+              "type": "string",
+              "enum": ["OrderedReady", "Parallel"]
+            },
             "minReadySeconds": {
               "type": "integer"
             },
