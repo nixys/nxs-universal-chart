@@ -112,6 +112,8 @@ generic:
   serviceAccountName: ""
   # -- Shared automountServiceAccountToken used when workload-level value is omitted.
   # automountServiceAccountToken: true
+  # -- Controls Service environment variable injection. Workload and family values take precedence. Omit to use the Kubernetes default.
+  # enableServiceLinks: true
   # -- Enable generated affinity presets when workload affinity is not specified.
   # Disabled by default since v3.1.1: no `affinity` block is rendered unless requested.
   usePredefinedAffinity: false
