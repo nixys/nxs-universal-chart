@@ -1,0 +1,65 @@
+suite: pod tolerations
+templates:
+  - templates/workloads/deployment.yml
+release:
+  name: smoke-test
+  namespace: test-apps
+set:
+  generic.environment: staging
+  deployments.app.containers.main.image: nginx:1.27.5
+
+tests:
+  - it: renders only the templated workload list when both lists are set
+    set:
+      generic.tolerations:
+        - key: shared
+          operator: Exists
+      deployments.app.tolerations:
+        - key: dedicated
+          operator: Equal
+          value: '{{ .Release.Namespace }}'
+          effect: NoSchedule
+    asserts:
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - key: dedicated
+              operator: Equal
+              value: test-apps
+              effect: NoSchedule
+
+  - it: renders the templated generic list when the workload omits tolerations
+    set:
+      generic.tolerations:
+        - key: environment
+          operator: Equal
+          value: '{{ $.Values.generic.environment }}'
+    asserts:
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - key: environment
+              operator: Equal
+              value: staging
+
+  - it: renders the templated generic list when the workload list is empty
+    set:
+      deployments.app.tolerations: []
+      generic.tolerations:
+        - key: environment
+          operator: Equal
+          value: '{{ $.Values.generic.environment }}'
+    asserts:
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - key: environment
+              operator: Equal
+              value: staging
+
+  - it: omits tolerations when both lists are empty
+    set:
+      deployments.app.tolerations: []
+    asserts:
+      - notExists:
+          path: spec.template.spec.tolerations

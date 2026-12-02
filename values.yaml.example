@@ -38,6 +38,11 @@ generic:
   containerSecurityContext:
     readOnlyRootFilesystem: true
   environment: production
+  tolerations:
+    - key: dedicated
+      operator: Equal
+      value: '{{ .Values.generic.environment }}'
+      effect: NoSchedule
   clusterDomain: cluster.local
   sharedTag: "1.27.5"
   automountServiceAccountToken: false

@@ -147,6 +147,7 @@
           "$ref": "#/definitions/k8sResources"
         },
         "tolerations": {
+          "description": "Templatable fallback list used when workload tolerations are omitted or empty.",
           "$ref": "#/definitions/freeFormArray"
         },
         "nodeSelector": {
@@ -1418,6 +1419,7 @@
           "$ref": "#/definitions/freeFormObject"
         },
         "tolerations": {
+          "description": "Templatable workload list. A non-empty list replaces generic.tolerations.",
           "$ref": "#/definitions/freeFormArray"
         },
         "securityContext": {
