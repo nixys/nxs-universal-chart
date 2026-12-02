@@ -1017,15 +1017,8 @@ nodeSelector: {{- include "helpers.tplvalues.render" (dict "value" .nodeSelector
 {{- else if $.Values.generic.nodeSelector }}
 nodeSelector: {{- include "helpers.tplvalues.render" (dict "value" $.Values.generic.nodeSelector "context" $) | nindent 2 }}
 {{- end }}
-{{- $combinedTolerations := list -}}
-{{- if .tolerations }}
-{{- $combinedTolerations = .tolerations -}}
-{{- else if $.Values.generic.tolerations }}
-{{- $combinedTolerations = $.Values.generic.tolerations -}}
-{{- end }}
-{{- if $combinedTolerations }}
-tolerations:
-{{ toYaml $combinedTolerations | nindent 2 }}
+{{- with .tolerations | default $.Values.generic.tolerations }}
+tolerations: {{- include "helpers.tplvalues.render" (dict "value" . "context" $) | nindent 2 }}
 {{- end }}
 {{- include "helpers.securityContext" (dict "securityContext" .securityContext "genericSecurityContext" $.Values.generic.podSecurityContext "context" $) }}
 {{- if or $.Values.imagePullSecrets $.Values.generic.extraImagePullSecrets .imagePullSecrets .extraImagePullSecrets }}

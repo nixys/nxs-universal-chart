@@ -93,7 +93,7 @@ generic:
   extraImagePullSecrets: []
   # -- Shared container resources applied when container-level `resources` are omitted.
   resources: {}
-  # -- Shared pod tolerations.
+  # -- Shared pod tolerations. Supports Helm templates and applies when workload tolerations are omitted or empty.
   tolerations: []
   # -- Shared nodeSelector applied to all workload pod specs unless overridden per workload.
   nodeSelector: {}
