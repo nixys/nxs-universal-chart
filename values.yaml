@@ -226,7 +226,7 @@ services: {}
 # -- NetworkPolicies keyed by resource suffix.
 networkPolicies: {}
 
-# -- Shared defaults applied to Deployment workloads.
+# -- Shared defaults applied to Deployment workloads; `replicas` is optional and unset by default.
 deploymentsGeneral: {}
 
 # -- Deployment workloads keyed by resource suffix.
@@ -244,7 +244,7 @@ podsGeneral: {}
 # -- Pod workloads keyed by resource suffix.
 pods: {}
 
-# -- Shared defaults applied to StatefulSet workloads.
+# -- Shared defaults applied to StatefulSet workloads; `replicas` is optional and unset by default.
 statefulSetsGeneral: {}
 
 # -- StatefulSet workloads keyed by resource suffix.

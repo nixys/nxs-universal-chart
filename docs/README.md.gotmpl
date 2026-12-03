@@ -327,7 +327,7 @@ These tables list only fields that are unique to a workload family. Shared knobs
 
 | Field | Example | Default | Description |
 |---|---|---|---|
-| `deployments.<name>.replicas` | `replicas: 3` | Kubernetes default (`1`) | Number of desired deployment replicas. The field is omitted when unset, and also when an enabled `hpas.<name>` entry targets this Deployment (`scaleTargetRef.kind: Deployment`), so the HPA keeps ownership of the replica count across Helm upgrades. |
+| `deployments.<name>.replicas` | `replicas: 3` | `deploymentsGeneral.replicas` | Desired Deployment replica count. An explicit `0` overrides the family default. See [Replica Count and Autoscaling](#replica-count-and-autoscaling). |
 | `deployments.<name>.strategy` | `strategy.rollingUpdate.maxUnavailable: 1` | `n/a` | Deployment strategy block. |
 | `deployments.<name>.progressDeadlineSeconds` | `progressDeadlineSeconds: 600` | `600` | Rollout progress deadline in seconds. |
 | `deployments.<name>.revisionHistoryLimit` | `revisionHistoryLimit: 3` | `n/a` | Number of old ReplicaSets retained for rollback. Defaults to the Kubernetes default (10) when unset; falls back to `deploymentsGeneral.revisionHistoryLimit`. |
@@ -350,7 +350,7 @@ These tables list only fields that are unique to a workload family. Shared knobs
 
 | Field | Example | Default | Description |
 |---|---|---|---|
-| `statefulSets.<name>.replicas` | `replicas: 2` | Kubernetes default (`1`) | Number of desired StatefulSet replicas. The field is omitted when unset, and also when an enabled `hpas.<name>` entry targets this StatefulSet (`scaleTargetRef.kind: StatefulSet`), so the HPA keeps ownership of the replica count across Helm upgrades. |
+| `statefulSets.<name>.replicas` | `replicas: 2` | `statefulSetsGeneral.replicas` | Desired StatefulSet replica count. An explicit `0` overrides the family default. See [Replica Count and Autoscaling](#replica-count-and-autoscaling). |
 | `statefulSets.<name>.strategy` | `strategy.type: RollingUpdate` | `n/a` | StatefulSet update strategy. |
 | `statefulSets.<name>.serviceName` | `serviceName: headless` | `<resource key>` | Governing service name used by StatefulSet. |
 | `statefulSets.<name>.minReadySeconds` | `minReadySeconds: 10` | `n/a` | Minimum ready time per pod. |
@@ -399,20 +399,28 @@ Each `*General` object accepts all fields from [Common Workload Entry Fields](#c
 
 Empty or `null` entries in `envConfigmaps` and `envSecrets` are ignored. If no valid entries remain, the `envFrom` block is not rendered.
 
+#### Replica Count and Autoscaling
+
+Deployments and StatefulSets inherit their family's `replicas` when the workload does not set it. Both levels preserve an explicit `0`. If neither level sets a count, the chart omits `spec.replicas` and Kubernetes defaults it to `1` on creation. Leave `replicas` unset at both levels for workloads you scale manually or with an external autoscaler, since an explicit count can reset scaling during a Helm upgrade.
+
+If an enabled chart-defined HPA targets the workload by name and kind, the chart omits `spec.replicas` even if either level sets it. An HPA that is disabled or targets another workload does not suppress the count.
+
 #### deploymentsGeneral
 
 All [Common Workload Entry Fields](#common-workload-entry-fields) plus:
 
 | Field | Example | Default | Description |
 |---|---|---|---|
+| `deploymentsGeneral.replicas` | `replicas: 2` | unset | Non-negative integer fallback for Deployments that omit their own count. |
 | `deploymentsGeneral.strategy` | `strategy.type: RollingUpdate` | `n/a` | Default deployment strategy for all Deployments. |
 | `deploymentsGeneral.progressDeadlineSeconds` | `progressDeadlineSeconds: 600` | `n/a` | Default rollout progress deadline in seconds. |
 | `deploymentsGeneral.revisionHistoryLimit` | `revisionHistoryLimit: 3` | `n/a` | Default number of old ReplicaSets retained for all Deployments. |
 
-Example - set default environment sources for every Deployment container:
+Example - set a replica count for Deployments and default environment sources for their main containers:
 
 ```yaml
 deploymentsGeneral:
+  replicas: 2
   envSecrets:
     - web-monolith-secret-envs
   envConfigmaps:
@@ -439,6 +447,7 @@ All [Common Workload Entry Fields](#common-workload-entry-fields) plus:
 
 | Field | Example | Default | Description |
 |---|---|---|---|
+| `statefulSetsGeneral.replicas` | `replicas: 1` | unset | Non-negative integer fallback for StatefulSets that omit their own count. |
 | `statefulSetsGeneral.strategy` | `strategy.type: RollingUpdate` | `n/a` | Default update strategy for all StatefulSets. |
 | `statefulSetsGeneral.minReadySeconds` | `minReadySeconds: 10` | `n/a` | Default minimum ready seconds per pod. |
 | `statefulSetsGeneral.volumeClaimTemplates` | `volumeClaimTemplates: [{...}]` | `n/a` | Default PVC templates applied to all StatefulSets. |

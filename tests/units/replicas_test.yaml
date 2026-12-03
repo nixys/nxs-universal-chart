@@ -28,12 +28,23 @@ tests:
   - it: honours an explicit Deployment replicas of 0
     template: templates/workloads/deployment.yml
     set:
+      deploymentsGeneral.replicas: 3
       deployments.app.replicas: 0
       deployments.app.containers.main.image: nginx:1.27.5
     asserts:
       - equal:
           path: spec.replicas
           value: 0
+
+  - it: inherits the Deployment family replica count
+    template: templates/workloads/deployment.yml
+    set:
+      deploymentsGeneral.replicas: 3
+      deployments.app.containers.main.image: nginx:1.27.5
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
 
   - it: omits StatefulSet replicas when unset
     template: templates/workloads/statefulset.yml
@@ -56,6 +67,7 @@ tests:
   - it: honours an explicit StatefulSet replicas of 0
     template: templates/workloads/statefulset.yml
     set:
+      statefulSetsGeneral.replicas: 2
       statefulSets.app.replicas: 0
       statefulSets.app.containers.main.image: nginx:1.27.5
     asserts:
@@ -63,10 +75,31 @@ tests:
           path: spec.replicas
           value: 0
 
-  - it: omits Deployment replicas when an HPA targets it, even if replicas is set
+  - it: inherits a StatefulSet family replica count of 0
+    template: templates/workloads/statefulset.yml
+    set:
+      statefulSetsGeneral.replicas: 0
+      statefulSets.app.containers.main.image: nginx:1.27.5
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+
+  - it: rejects invalid family replica counts
     template: templates/workloads/deployment.yml
     set:
-      deployments.app.replicas: 3
+      deploymentsGeneral.replicas: -1
+      statefulSetsGeneral.replicas: "2"
+    asserts:
+      - failedTemplate:
+          errorPattern: deploymentsGeneral/replicas
+      - failedTemplate:
+          errorPattern: statefulSetsGeneral/replicas
+
+  - it: omits inherited Deployment replicas when an HPA targets it
+    template: templates/workloads/deployment.yml
+    set:
+      deploymentsGeneral.replicas: 3
       deployments.app.containers.main.image: nginx:1.27.5
       hpas.app.scaleTargetRef.name: app
       hpas.app.targetCPU: 70
@@ -74,10 +107,10 @@ tests:
       - notExists:
           path: spec.replicas
 
-  - it: keeps Deployment replicas when the HPA targets another workload
+  - it: keeps inherited Deployment replicas when the HPA targets another workload
     template: templates/workloads/deployment.yml
     set:
-      deployments.app.replicas: 3
+      deploymentsGeneral.replicas: 3
       deployments.app.containers.main.image: nginx:1.27.5
       hpas.other.scaleTargetRef.name: other
       hpas.other.targetCPU: 70
@@ -86,10 +119,10 @@ tests:
           path: spec.replicas
           value: 3
 
-  - it: keeps Deployment replicas when the targeting HPA is disabled
+  - it: keeps inherited Deployment replicas when the targeting HPA is disabled
     template: templates/workloads/deployment.yml
     set:
-      deployments.app.replicas: 3
+      deploymentsGeneral.replicas: 3
       deployments.app.containers.main.image: nginx:1.27.5
       hpas.app.disabled: true
       hpas.app.scaleTargetRef.name: app
@@ -115,6 +148,7 @@ tests:
   - it: omits StatefulSet replicas when an HPA targets it, even if replicas is set
     template: templates/workloads/statefulset.yml
     set:
+      statefulSetsGeneral.replicas: 3
       statefulSets.app.replicas: 2
       statefulSets.app.containers.main.image: nginx:1.27.5
       hpas.app.scaleTargetRef.name: app
@@ -124,10 +158,10 @@ tests:
       - notExists:
           path: spec.replicas
 
-  - it: keeps StatefulSet replicas when the HPA targets a Deployment with the same name
+  - it: keeps inherited StatefulSet replicas when the HPA targets a Deployment with the same name
     template: templates/workloads/statefulset.yml
     set:
-      statefulSets.app.replicas: 2
+      statefulSetsGeneral.replicas: 2
       statefulSets.app.containers.main.image: nginx:1.27.5
       hpas.app.scaleTargetRef.name: app
       hpas.app.targetCPU: 70
