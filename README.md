@@ -542,13 +542,13 @@ All [Common Workload Entry Fields](#common-workload-entry-fields) and all [jobsG
 |---|---|---|---|
 | `ingresses` | `ingresses.app.example.com.hosts: [...]` | `{}` | Ingress resources keyed by host/logical name. |
 | `ingresses.<name>.disabled` | `disabled: true` | `false` | Disables rendering of an ingress entry. |
-| `ingresses.<name>.name` | `name: public` | key/host | Optional explicit ingress resource name suffix. |
+| `ingresses.<name>.name` | `name: public` | Ingress entry key | Ingress resource name suffix. Helm evaluates it in the root chart context before applying the chart's naming rules. Set an explicit valid name when the entry key is a wildcard such as `*.example.com`. |
 | `ingresses.<name>.labels` / `annotations` | `annotations.nginx.ingress.kubernetes.io/rewrite-target: "/"` | `{}` | Extra metadata for ingress resource. |
 | `ingresses.<name>.gitops` | `gitops.argo.syncOptions: ["ServerSideApply=true"]` | `{}` | Resource-level GitOps metadata overlay. |
 | `ingresses.<name>.ingressClassName` | `ingressClassName: nginx` | `n/a` | Ingress class name. |
-| `ingresses.<name>.hosts` | `hosts: [{hostname: app.example.com, paths: [...]}]` | `required` | Hosts and path mappings. |
+| `ingresses.<name>.hosts` | `hosts: [{hostname: '*.example.com', paths: [...]}]` | `required` | Hosts and path mappings. An omitted `hostname` falls back to the Ingress entry key. The chart evaluates Helm expressions and emits hostnames as YAML strings in the rules and generated TLS entries. |
 | `ingresses.<name>.certManager` | `certManager.issuerName: letsencrypt` | `n/a` | Cert-manager integration block. |
-| `ingresses.<name>.tlsName` | `tlsName: app-tls` | auto `<name>-tls` | Optional TLS secret name override. |
+| `ingresses.<name>.tlsName` | `tlsName: app-tls` | `<resolved Ingress name>-tls` | Explicit TLS Secret name for the cert-manager entry. When omitted, the chart appends `-tls` to the rendered Ingress `metadata.name`. |
 | `ingresses.<name>.extraTls` | `extraTls: [{hosts:[...], secretName: tls2}]` | `n/a` | Additional TLS entries. |
 
 #### NetworkPolicies

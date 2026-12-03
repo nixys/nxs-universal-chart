@@ -890,6 +890,7 @@
     },
     "ingressResource": {
       "type": ["object", "null"],
+      "description": "Ingress configuration. The name suffix and hostnames support Helm template expressions.",
       "additionalProperties": true,
       "properties": {
         "disabled": {

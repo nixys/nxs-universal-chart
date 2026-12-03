@@ -214,7 +214,7 @@ defaultImageTag: latest
 # -- Default container image pull policy used when a container omits `imagePullPolicy`.
 defaultImagePullPolicy: IfNotPresent
 
-# -- Ingress resources keyed by host or logical name.
+# -- Ingress resources keyed by host or logical name. Wildcard keys require a valid explicit name.
 ingresses: {}
 
 # -- Shared defaults applied to rendered Service resources.

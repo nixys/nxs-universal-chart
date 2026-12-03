@@ -13,11 +13,13 @@
   {{- end -}}
 {{- end -}}
 {{- if eq "true" (include "helpers.resources.isEnabled" (dict "value" $ingress)) }}
+{{- $nameSuffix := include "helpers.tplvalues.render" (dict "value" ($ingress.name | default $host) "context" $) }}
+{{- $ingressName := include "helpers.app.fullname" (dict "name" $nameSuffix "context" $) }}
 ---
 apiVersion: {{ include "helpers.capabilities.ingress.apiVersion" $ }}
 kind: Ingress
 metadata:
-  name: {{ include "helpers.app.fullname" (dict "name" ($ingress.name | default $host) "context" $) }}
+  name: {{ $ingressName }}
   namespace: {{ $.Release.Namespace | quote }}
   labels:
     {{- include "helpers.app.labels" $ | nindent 4 }}
@@ -31,7 +33,7 @@ spec:
   {{- end }}
   rules:
     {{- range $ingressHost := $ingress.hosts }}
-    - host: {{ include "helpers.tplvalues.render" (dict "value" ($ingressHost.hostname | default $host) "context" $) }}
+    - host: {{ include "helpers.tplvalues.render" (dict "value" ($ingressHost.hostname | default $host) "context" $) | quote }}
       http:
         paths:
           {{- range $path := $ingressHost.paths }}
@@ -48,9 +50,9 @@ spec:
     {{- if $ingress.certManager }}
     - hosts:
         {{- range $ingressHost := $ingress.hosts }}
-        - {{ include "helpers.tplvalues.render" (dict "value" ($ingressHost.hostname | default $host) "context" $) }}
+        - {{ include "helpers.tplvalues.render" (dict "value" ($ingressHost.hostname | default $host) "context" $) | quote }}
         {{- end }}
-      secretName: {{ $ingress.tlsName | default (printf "%s-tls" (include "helpers.app.fullname" (dict "name" ($ingress.name | default $host) "context" $))) }}
+      secretName: {{ $ingress.tlsName | default (printf "%s-tls" $ingressName) }}
     {{- end }}
     {{- with $ingress.extraTls }}
     {{- include "helpers.tplvalues.render" (dict "value" . "context" $) | nindent 4 }}

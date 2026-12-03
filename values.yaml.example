@@ -396,6 +396,8 @@ jobs:
 
 ingresses:
   app.example.com:
+    # Optional templated name suffix. Set a valid explicit name for a wildcard key.
+    # name: '{{ .Release.Namespace }}-public'
     labels:
       component: api
     ingressClassName: nginx
