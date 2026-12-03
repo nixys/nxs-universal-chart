@@ -1483,6 +1483,10 @@
           "type": ["object", "null"],
           "additionalProperties": true,
           "properties": {
+            "replicas": {
+              "type": "integer",
+              "minimum": 0
+            },
             "strategy": {
               "$ref": "#/definitions/freeFormObject"
             },
@@ -1604,6 +1608,10 @@
           "type": ["object", "null"],
           "additionalProperties": true,
           "properties": {
+            "replicas": {
+              "type": "integer",
+              "minimum": 0
+            },
             "strategy": {
               "$ref": "#/definitions/freeFormObject"
             },

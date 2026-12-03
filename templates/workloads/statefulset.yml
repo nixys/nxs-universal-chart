@@ -18,8 +18,12 @@ metadata:
   annotations:
     {{- include "helpers.app.annotations" (dict "context" $ "general" $general "value" $statefulSet) | nindent 4 }}
 spec:
-  {{- if and (hasKey $statefulSet "replicas") (ne "true" (include "helpers.workloads.hpaManaged" (dict "kind" "StatefulSet" "name" $name "context" $))) }}
+  {{- if ne "true" (include "helpers.workloads.hpaManaged" (dict "kind" "StatefulSet" "name" $name "context" $)) }}
+    {{- if hasKey $statefulSet "replicas" }}
   replicas: {{ $statefulSet.replicas }}
+    {{- else if hasKey $general "replicas" }}
+  replicas: {{ $general.replicas }}
+    {{- end }}
   {{- end }}
   {{- with $statefulSet.strategy }}
   strategy: {{- include "helpers.tplvalues.render" (dict "value" . "context" $) | nindent 4 }}
