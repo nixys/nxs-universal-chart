@@ -81,6 +81,13 @@ generic:
   # -- Optional API version overrides used by capability helpers.
   apiVersions: {}
   # -- Additional arbitrary keys under `generic` are available to `tpl` rendering as `.Values.generic.*`.
+  # Optional environment defaults for main and init containers:
+  # env: {APP_MODE: "prod"}
+  # envsFromConfigmap: {settings: [REGION]}
+  # envsFromSecret: {credentials: [TOKEN]}
+  # envConfigmaps: [shared-settings]
+  # envSecrets: [shared-credentials]
+  # envFrom: [{configMapRef: {name: external-settings, optional: true}}]
   # -- Shared typed volumes appended to all workload specs.
   volumes: []
   # -- Shared raw volumes appended to all workload specs.

@@ -1,0 +1,193 @@
+suite: shared container environment
+templates:
+  - templates/workloads/deployment.yml
+  - templates/misc/helm-hooks.yml
+release:
+  name: shared
+
+tests:
+  - it: shares all six fields, resolves overrides, and tracks effective references
+    template: templates/workloads/deployment.yml
+    set:
+      generic:
+        env: {MODE: shared, DROP: legacy, EMPTY: ''}
+        envsFromConfigmap:
+          selected: [REGION, {SELECTED_MODE: default-mode}]
+        envsFromSecret:
+          credentials: [{TOKEN: token}]
+          suppressed: [HIDDEN]
+        envConfigmaps: ['{{ "common" }}', external]
+        envSecrets: [whole]
+        envFrom:
+          - configMapRef: {name: '{{ .Release.Name }}-native', optional: true}
+      deploymentsGeneral:
+        env: {MODE: family, FAMILY: family, SELECTED_MODE: family}
+      deployments.api:
+        containers:
+          app:
+            env: {MODE: app, DROP: null, HIDDEN: local}
+            envFrom:
+              - secretRef: {name: local}
+        initContainers:
+          setup:
+            env: [{name: HIDDEN, value: local}]
+      configMaps:
+        selected: {data: {REGION: eu}}
+        common: {data: {EXAMPLE: example}}
+        native: {data: {EXAMPLE: example}}
+      secrets:
+        credentials: {data: {token: example}}
+        suppressed: {data: {HIDDEN: example}}
+        whole: {data: {EXAMPLE: example}}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: MODE, value: app}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DROP, value: legacy}
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content: {name: EMPTY, value: ''}
+      - notContains:
+          path: spec.template.spec.initContainers[0].env
+          content: {name: FAMILY, value: family}
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: SELECTED_MODE
+            valueFrom:
+              configMapKeyRef: {name: shared-selected, key: default-mode}
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef: {name: shared-common}
+            - configMapRef: {name: shared-external}
+            - secretRef: {name: shared-whole}
+            - configMapRef: {name: shared-native, optional: true}
+            - secretRef: {name: local}
+      - exists:
+          path: spec.template.metadata.annotations["checksum/configmap-selected"]
+      - exists:
+          path: spec.template.metadata.annotations["checksum/configmap-common"]
+      - exists:
+          path: spec.template.metadata.annotations["checksum/secret-credentials"]
+      - exists:
+          path: spec.template.metadata.annotations["checksum/secret-whole"]
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/secret-suppressed"]
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/configmap-native"]
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/configmap-external"]
+
+  - it: keeps whole-source overrides independent for hooks and preserves list order
+    template: templates/misc/helm-hooks.yml
+    set:
+      generic:
+        env: [{name: SECOND, value: two}, {name: FIRST, value: one}]
+        envConfigmaps: [shared-config]
+        envSecrets: [disabled-secret]
+        envFrom: [{configMapRef: {name: disabled-native}}]
+      hooksGeneral:
+        envConfigmaps: [family-config]
+        envSecrets: []
+        envFrom: []
+      hooks.migrate:
+        containers:
+          app:
+            env: [{name: LOCAL, value: local}]
+            envSecrets: [local-secret]
+        initContainers:
+          setup: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: SECOND, value: two}, {name: FIRST, value: one}, {name: LOCAL, value: local}]
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value:
+            - configMapRef: {name: shared-family-config}
+            - secretRef: {name: shared-local-secret}
+      - equal:
+          path: spec.template.spec.initContainers[0].envFrom
+          value:
+            - configMapRef: {name: shared-shared-config}
+
+  - it: keeps the generic native list for init when a family replaces it for main
+    template: templates/workloads/deployment.yml
+    set:
+      generic.envFrom:
+        - configMapRef: {name: first, optional: true}
+        - configMapRef: {name: second, optional: false}
+      deploymentsGeneral.envFrom: [{configMapRef: {name: family}}]
+      deployments.api.containers.app: {}
+      deployments.api.initContainers.setup: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value: [{configMapRef: {name: family}}]
+      - equal:
+          path: spec.template.spec.initContainers[0].envFrom
+          value:
+            - configMapRef: {name: first, optional: true}
+            - configMapRef: {name: second, optional: false}
+
+  - it: renders selected-key defaults alone and honors disabled checksums
+    template: templates/workloads/deployment.yml
+    set:
+      generic.autoRolloutChecksums: false
+      generic.envsFromConfigmap.settings: [{REGION: app-region}]
+      configMaps.settings: {data: {app-region: eu}}
+      deployments.api.containers.app: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: REGION
+              valueFrom:
+                configMapKeyRef: {name: shared-settings, key: app-region}
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/configmap-settings"]
+
+  - it: suppresses rendered shared names before checking duplicates
+    template: templates/workloads/deployment.yml
+    set:
+      generic.env:
+        '{{ "TOKEN" }}': shared
+        TOKEN: duplicate
+      generic.envsFromSecret.credentials: [TOKEN]
+      deployments.api.containers.app.env:
+        - {name: TOKEN, value: local}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value: [{name: TOKEN, value: local}]
+
+  - it: leaves shared Secret imports enabled when hooks opt out of native imports
+    template: templates/misc/helm-hooks.yml
+    set:
+      generic.envFrom: [{configMapRef: {name: excluded}}]
+      generic.envSecrets: [common]
+      hooksGeneral.envFrom: []
+      hooks.migrate.containers.app: {}
+      hooks.migrate.initContainers.setup: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value: [{secretRef: {name: shared-common}}]
+      - equal:
+          path: spec.template.spec.initContainers[0].envFrom
+          value: [{secretRef: {name: shared-common}}]
+
+  - it: rejects duplicate names that survive shared resolution
+    template: templates/workloads/deployment.yml
+    set:
+      generic.env: {TOKEN: example}
+      generic.envsFromSecret.credentials: [TOKEN]
+      deployments.api.containers.app: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: 'generic environment: duplicate variable name "TOKEN"'
