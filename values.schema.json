@@ -129,13 +129,16 @@
           "$ref": "#/definitions/apiVersionOverrideMap"
         },
         "volumes": {
-          "$ref": "#/definitions/freeFormArray"
+          "anyOf": [
+            { "$ref": "#/definitions/freeFormArray" },
+            { "$ref": "#/definitions/typedVolumeMap" }
+          ]
         },
         "extraVolumes": {
-          "$ref": "#/definitions/freeFormArray"
+          "$ref": "#/definitions/rawVolumeListOrMap"
         },
         "volumeMounts": {
-          "$ref": "#/definitions/freeFormArray"
+          "$ref": "#/definitions/volumeMountListOrMap"
         },
         "extraVolumeMounts": {
           "$ref": "#/definitions/freeFormArray"
@@ -611,7 +614,7 @@
           "$ref": "#/definitions/freeFormObject"
         },
         "volumeMounts": {
-          "$ref": "#/definitions/freeFormArray"
+          "$ref": "#/definitions/volumeMountListOrMap"
         },
         "extraVolumeMounts": {
           "$ref": "#/definitions/freeFormArray"
@@ -707,6 +710,53 @@
       "items": {
         "$ref": "#/definitions/typedVolume"
       }
+    },
+    "typedVolumeMap": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/definitions/nonEmptyString" },
+      "additionalProperties": {
+        "allOf": [
+          { "$ref": "#/definitions/typedVolume" },
+          {
+            "required": ["type"],
+            "properties": {
+              "type": { "enum": ["configMap", "secret", "pvc", "emptyDir", "projected"] }
+            }
+          }
+        ]
+      }
+    },
+    "rawVolumeListOrMap": {
+      "anyOf": [
+        { "$ref": "#/definitions/freeFormArray" },
+        {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/nonEmptyString" },
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "properties": {
+              "name": { "$ref": "#/definitions/stringValue" }
+            }
+          }
+        }
+      ]
+    },
+    "volumeMountListOrMap": {
+      "anyOf": [
+        { "$ref": "#/definitions/freeFormArray" },
+        {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/nonEmptyString" },
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "required": ["name"],
+            "properties": {
+              "name": { "$ref": "#/definitions/nonEmptyString" },
+              "mountPath": { "$ref": "#/definitions/stringValue" }
+            }
+          }
+        }
+      ]
     },
     "resourceMetadataGeneralConfig": {
       "type": ["object", "null"],
@@ -1340,6 +1390,12 @@
           "type": ["object", "null"],
           "additionalProperties": true,
           "properties": {
+            "volumeMounts": {
+              "$ref": "#/definitions/volumeMountListOrMap"
+            },
+            "extraVolumeMounts": {
+              "$ref": "#/definitions/freeFormArray"
+            },
             "env": {
               "$ref": "#/definitions/containerEnv"
             },
@@ -1442,10 +1498,13 @@
           "$ref": "#/definitions/workloadContainerListOrMap"
         },
         "volumes": {
-          "$ref": "#/definitions/typedVolumeList"
+          "anyOf": [
+            { "$ref": "#/definitions/typedVolumeList" },
+            { "$ref": "#/definitions/typedVolumeMap" }
+          ]
         },
         "extraVolumes": {
-          "$ref": "#/definitions/freeFormArray"
+          "$ref": "#/definitions/rawVolumeListOrMap"
         },
         "usePredefinedAffinity": {
           "type": "boolean"

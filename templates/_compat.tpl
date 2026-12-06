@@ -637,7 +637,17 @@ Returns "true" when an enabled entry in .Values.hpas targets the given workload
   {{- end -}}
 {{- end -}}
 {{- /* Collect referenced names from workload, general and generic volumes */ -}}
-{{- $volumes := concat ($value.volumes | default list) ($general.volumes | default list) ($ctx.Values.generic.volumes | default list) -}}
+{{- $volumes := list -}}
+{{- range $scope := list $value $general $ctx.Values.generic -}}
+  {{- if kindIs "slice" $scope.volumes -}}
+    {{- $volumes = concat $volumes $scope.volumes -}}
+  {{- end -}}
+{{- end -}}
+{{- range $volume := (include "helpers.volumes.resolveMaps" (dict "scopes" (list $ctx.Values.generic $general $value) "fields" (list "volumes" "extraVolumes") "identity" "name") | fromJson) -}}
+  {{- if eq $volume.field "volumes" -}}
+    {{- $volumes = append $volumes $volume.entry -}}
+  {{- end -}}
+{{- end -}}
 {{- range $vol := $volumes -}}
   {{- $volType := get $vol "type" | default "" -}}
   {{- $volName := get $vol "name" | default "" -}}
@@ -822,8 +832,12 @@ imagePullSecrets:
 {{- define "helpers.volumes.typed" -}}
 {{- $ctx := .context -}}
 {{- range .volumes -}}
+{{- $name := .name -}}
+{{- if $.literalName -}}
+  {{- $name = quote $name -}}
+{{- end -}}
 {{- if eq .type "configMap" }}
-- name: {{ .name }}
+- name: {{ $name }}
   configMap:
     {{- with .originalName }}
     name: {{ . }}
@@ -837,7 +851,7 @@ imagePullSecrets:
     items: {{- include "helpers.tplvalues.render" (dict "value" . "context" $ctx) | nindent 6 }}
     {{- end }}
 {{- else if eq .type "secret" }}
-- name: {{ .name }}
+- name: {{ $name }}
   secret:
     {{- with .originalName }}
     secretName: {{ . }}
@@ -848,7 +862,7 @@ imagePullSecrets:
     items: {{- include "helpers.tplvalues.render" (dict "value" . "context" $ctx) | nindent 6 }}
     {{- end }}
 {{- else if eq .type "pvc" }}
-- name: {{ .name }}
+- name: {{ $name }}
   persistentVolumeClaim:
     {{- with .originalName }}
     claimName: {{ . }}
@@ -856,7 +870,7 @@ imagePullSecrets:
     claimName: {{ include "helpers.app.fullname" (dict "name" .name "context" $ctx) }}
     {{- end }}
 {{- else if eq .type "emptyDir" }}
-- name: {{ .name }}
+- name: {{ $name }}
   {{- if or .sizeLimit .medium }}
   emptyDir:
     {{- if .sizeLimit }}
@@ -869,7 +883,7 @@ imagePullSecrets:
   emptyDir: {}
   {{- end }}
 {{- else if eq .type "projected" }}
-- name: {{ .name }}
+- name: {{ $name }}
   projected:
     {{- with .defaultMode }}
     defaultMode: {{ . }}
@@ -879,59 +893,119 @@ imagePullSecrets:
 {{- end -}}
 {{- end -}}
 
-{{- define "helpers.volumes.renderVolume" -}}
-{{- $ctx := .context -}}
-{{- $general := .general | default dict -}}
-{{- $val := .value | default dict -}}
-{{- if or $val.volumes $general.volumes $ctx.Values.generic.volumes $val.extraVolumes $general.extraVolumes $ctx.Values.generic.extraVolumes -}}
-{{- with $val.volumes }}
-{{ include "helpers.volumes.typed" (dict "volumes" . "context" $ctx) }}
-{{- end }}
-{{- with $general.volumes }}
-{{ include "helpers.volumes.typed" (dict "volumes" . "context" $ctx) }}
-{{- end }}
-{{- with $ctx.Values.generic.volumes }}
-{{ include "helpers.volumes.typed" (dict "volumes" . "context" $ctx) }}
-{{- end }}
-{{- with $val.extraVolumes }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
-{{- end }}
-{{- with $general.extraVolumes }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
-{{- end }}
-{{- with $ctx.Values.generic.extraVolumes }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
-{{- end }}
-{{- else -}}
-[]
+{{- /* Resolve maps from generic to family to workload or container. Lists are handled separately. */ -}}
+{{- define "helpers.volumes.resolveMaps" -}}
+{{- $entries := dict -}}
+{{- $scopeNames := list "generic" "workload family" "workload" -}}
+{{- if eq .identity "mountPath" -}}
+  {{- $scopeNames = list "generic" "workload family" "container" -}}
+{{- end -}}
+{{- range $index, $scope := .scopes -}}
+  {{- $seen := dict -}}
+  {{- range $field := $.fields -}}
+    {{- $map := get $scope $field -}}
+    {{- if kindIs "map" $map -}}
+      {{- range $key, $entry := $map -}}
+        {{- $path := printf "%s %s[%q]" (index $scopeNames $index) $field $key -}}
+        {{- if hasKey $seen $key -}}
+          {{- fail (printf "%s duplicates %s" $path (get $seen $key)) -}}
+        {{- end -}}
+        {{- $_ := set $seen $key $path -}}
+        {{- if kindIs "invalid" $entry -}}
+          {{- $_ := unset $entries $key -}}
+        {{- else -}}
+          {{- if and (hasKey $entry $.identity) (ne (get $entry $.identity) $key) -}}
+            {{- fail (printf "%s: %s must match the map key" $path $.identity) -}}
+          {{- end -}}
+          {{- $entry = set (deepCopy $entry) $.identity $key -}}
+          {{- $_ := set $entries $key (dict "field" $field "entry" $entry) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- toJson $entries -}}
+{{- end -}}
+
+{{- define "helpers.volumes.renderResolved" -}}
+{{- $legacy := trim .legacy -}}
+{{- if eq $legacy "[]" -}}
+  {{- $legacy = "" -}}
+{{- end -}}
+{{- range $item := ($legacy | fromYamlArray) -}}
+  {{- if and (kindIs "map" $item) (hasKey $item $.identity) -}}
+    {{- $key := get $item $.identity | toString -}}
+    {{- if hasKey $.entries $key -}}
+      {{- fail (printf "%s map entry %q collides with a rendered list entry" $.kind $key) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if $legacy }}{{ $legacy }}{{ end -}}
+{{- range $key, $volume := .entries -}}
+  {{- $rendered := dict -}}
+  {{- if eq $volume.field "volumes" -}}
+    {{- $items := include "helpers.volumes.typed" (dict "volumes" (list $volume.entry) "context" $.context "literalName" true) | fromYamlArray -}}
+    {{- $rendered = first $items -}}
+  {{- else -}}
+    {{- $rendered = include "helpers.tplvalues.render" (dict "value" (omit $volume.entry $.identity) "context" $.context) | fromYaml -}}
+    {{- if hasKey $rendered "Error" -}}
+      {{- fail (printf "%s map entry %q: %s" $.kind $key $rendered.Error) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $_ := set $rendered $.identity $key }}
+{{ toYaml (list $rendered) }}
 {{- end -}}
 {{- end -}}
 
-{{- define "helpers.volumes.renderVolumeMounts" -}}
+{{- define "helpers.volumes.renderVolume" -}}
+{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" (list .context.Values.generic (.general | default dict) (.value | default dict)) "fields" (list "volumes" "extraVolumes") "identity" "name") | fromJson -}}
+{{- $legacy := include "helpers.volumes.renderVolumeLists" . -}}
+{{- if $entries -}}
+  {{- include "helpers.volumes.renderResolved" (dict "entries" $entries "legacy" $legacy "identity" "name" "kind" "volume" "context" .context) -}}
+{{- else -}}
+  {{- $legacy -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "helpers.volumes.renderVolumeLists" -}}
 {{- $ctx := .context -}}
 {{- $general := .general | default dict -}}
 {{- $val := .value | default dict -}}
-{{- if or $val.volumeMounts $val.extraVolumeMounts $general.volumeMounts $general.extraVolumeMounts $ctx.Values.generic.volumeMounts $ctx.Values.generic.extraVolumeMounts -}}
-{{- with $val.volumeMounts }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
+{{- $hasLists := false -}}
+{{- range $scope := list $val $general $ctx.Values.generic -}}
+{{- if and (kindIs "slice" $scope.volumes) $scope.volumes }}
+{{- $hasLists = true }}
+{{ include "helpers.volumes.typed" (dict "volumes" $scope.volumes "context" $ctx) }}
 {{- end }}
-{{- with $val.extraVolumeMounts }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
+{{- end -}}
+{{- range $scope := list $val $general $ctx.Values.generic -}}
+{{- if and (kindIs "slice" $scope.extraVolumes) $scope.extraVolumes }}
+{{- $hasLists = true }}
+{{ include "helpers.tplvalues.render" (dict "value" $scope.extraVolumes "context" $ctx) }}
 {{- end }}
-{{- with $general.volumeMounts }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
-{{- end }}
-{{- with $general.extraVolumeMounts }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
-{{- end }}
-{{- with $ctx.Values.generic.volumeMounts }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
-{{- end }}
-{{- with $ctx.Values.generic.extraVolumeMounts }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
-{{- end }}
+{{- end -}}
+{{- if not $hasLists -}}[]{{- end -}}
+{{- end -}}
+
+{{- define "helpers.volumes.renderVolumeMounts" -}}
+{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" (list .context.Values.generic (.general | default dict) (.value | default dict)) "fields" (list "volumeMounts") "identity" "mountPath") | fromJson -}}
+{{- $legacy := include "helpers.volumes.renderVolumeMountLists" . -}}
+{{- if $entries -}}
+  {{- include "helpers.volumes.renderResolved" (dict "entries" $entries "legacy" $legacy "identity" "mountPath" "kind" "volumeMount" "context" .context) -}}
 {{- else -}}
-[]
+  {{- $legacy | default "[]" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "helpers.volumes.renderVolumeMountLists" -}}
+{{- $ctx := .context -}}
+{{- range $scope := list (.value | default dict) (.general | default dict) $ctx.Values.generic -}}
+{{- if and (kindIs "slice" $scope.volumeMounts) $scope.volumeMounts }}
+{{ include "helpers.tplvalues.render" (dict "value" $scope.volumeMounts "context" $ctx) }}
+{{- end }}
+{{- with $scope.extraVolumeMounts }}
+{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
+{{- end }}
 {{- end -}}
 {{- end -}}
 

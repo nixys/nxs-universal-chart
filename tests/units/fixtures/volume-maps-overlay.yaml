@@ -1,0 +1,30 @@
+generic:
+  extraVolumes:
+    agent: {emptyDir: {}}
+  volumeMounts:
+    /agent: {name: agent}
+deploymentsGeneral:
+  volumes:
+    removed: null
+  volumeMounts:
+    /etc/settings: {name: settings, readOnly: true}
+deployments:
+  api:
+    volumes:
+      - {name: legacy, type: emptyDir}
+      - {name: other, type: emptyDir}
+    extraVolumes:
+      settings: {name: settings, secret: {secretName: settings}}
+    containers:
+      app:
+        extraVolumeMounts:
+          - {name: legacy, mountPath: /legacy}
+        volumeMounts:
+          /etc/krb-copy: {name: kerberos}
+          /etc/settings: {name: agent, mountPath: /etc/settings}
+    initContainers:
+      init:
+        volumeMounts:
+          /etc/settings: null
+      with-family:
+        volumeMounts: {}

@@ -50,11 +50,11 @@ generic:
         matchLabels:
           app.kubernetes.io/name: '{{ include "helpers.app.name" $ }}'
   volumeMounts:
-    - name: shared-config
-      mountPath: /opt/shared
+    /opt/shared:
+      name: shared-config
       readOnly: true
   volumes:
-    - name: shared-config
+    shared-config:
       type: configMap
 
 envs:
