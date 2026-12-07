@@ -128,6 +128,24 @@
         "apiVersions": {
           "$ref": "#/definitions/apiVersionOverrideMap"
         },
+        "env": {
+          "$ref": "#/definitions/containerEnv"
+        },
+        "envFrom": {
+          "$ref": "#/definitions/freeFormArray"
+        },
+        "envConfigmaps": {
+          "$ref": "#/definitions/freeFormArray"
+        },
+        "envSecrets": {
+          "$ref": "#/definitions/freeFormArray"
+        },
+        "envsFromConfigmap": {
+          "$ref": "#/definitions/freeFormObject"
+        },
+        "envsFromSecret": {
+          "$ref": "#/definitions/freeFormObject"
+        },
         "volumes": {
           "$ref": "#/definitions/freeFormArray"
         },
