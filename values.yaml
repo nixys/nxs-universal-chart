@@ -82,11 +82,11 @@ generic:
   apiVersions: {}
   # -- Additional arbitrary keys under `generic` are available to `tpl` rendering as `.Values.generic.*`.
   # -- Shared typed volumes as a list or a map keyed by volume name.
-  volumes: []
+  # volumes: []
   # -- Shared raw volumes as a list or a map keyed by volume name.
-  extraVolumes: []
+  # extraVolumes: []
   # -- Shared container mounts as a list or a map keyed by mount path.
-  volumeMounts: []
+  # volumeMounts: []
   # -- Deprecated list-only alias for `volumeMounts`.
   extraVolumeMounts: []
   # -- Shared imagePullSecrets appended to all workload specs.

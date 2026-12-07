@@ -5,8 +5,8 @@ templates:
 tests:
   - it: composes values files, applies scope overrides and checksums, and preserves lists
     values:
-      - fixtures/volume-maps-base.yaml
-      - fixtures/volume-maps-overlay.yaml
+      - values/volume_maps_base.values.yaml
+      - values/volume_maps_overlay.values.yaml
     asserts:
       - equal:
           path: spec.template.spec.volumes
@@ -86,20 +86,18 @@ tests:
       - failedTemplate:
           errorMessage: 'volumeMount map entry "/cache" collides with a rendered list entry'
 
-  - it: rejects mount map entries without a name
+  - it: rejects invalid map entries and map syntax for the list-only alias
     set:
+      generic.volumes.cache: {type: unknown}
       deploymentsGeneral.volumeMounts:
         /cache: {readOnly: true}
-      deployments.api.containers.app: {}
-    asserts:
-      - failedTemplate:
-          errorPattern: 'deploymentsGeneral.volumeMounts'
-
-  - it: rejects map syntax for extraVolumeMounts
-    set:
       deployments.api.containers.app.extraVolumeMounts:
         /cache: {name: cache}
     asserts:
+      - failedTemplate:
+          errorPattern: 'generic/volumes/cache/type'
+      - failedTemplate:
+          errorPattern: 'deploymentsGeneral/volumeMounts'
       - failedTemplate:
           errorPattern: 'extraVolumeMounts'
 

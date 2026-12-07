@@ -928,85 +928,60 @@ imagePullSecrets:
 {{- end -}}
 
 {{- define "helpers.volumes.renderResolved" -}}
-{{- $legacy := trim .legacy -}}
-{{- if eq $legacy "[]" -}}
-  {{- $legacy = "" -}}
-{{- end -}}
-{{- range $item := ($legacy | fromYamlArray) -}}
-  {{- if and (kindIs "map" $item) (hasKey $item $.identity) -}}
-    {{- $key := get $item $.identity | toString -}}
-    {{- if hasKey $.entries $key -}}
-      {{- fail (printf "%s map entry %q collides with a rendered list entry" $.kind $key) -}}
+{{- $parts := .listParts -}}
+{{- if and .entries $parts -}}
+  {{- range $item := (join "\n" $parts | fromYamlArray) -}}
+    {{- if and (kindIs "map" $item) (hasKey $item $.identity) -}}
+      {{- $key := get $item $.identity | toString -}}
+      {{- if hasKey $.entries $key -}}
+        {{- fail (printf "%s map entry %q collides with a rendered list entry" $.kind $key) -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
-{{- if $legacy }}{{ $legacy }}{{ end -}}
 {{- range $key, $volume := .entries -}}
-  {{- $rendered := dict -}}
   {{- if eq $volume.field "volumes" -}}
-    {{- $items := include "helpers.volumes.typed" (dict "volumes" (list $volume.entry) "context" $.context "literalName" true) | fromYamlArray -}}
-    {{- $rendered = first $items -}}
+    {{- $parts = append $parts (include "helpers.volumes.typed" (dict "volumes" (list $volume.entry) "context" $.context "literalName" true) | trimPrefix "\n") -}}
   {{- else -}}
-    {{- $rendered = include "helpers.tplvalues.render" (dict "value" (omit $volume.entry $.identity) "context" $.context) | fromYaml -}}
-    {{- if hasKey $rendered "Error" -}}
-      {{- fail (printf "%s map entry %q: %s" $.kind $key $rendered.Error) -}}
+    {{- $item := printf "- %s: %s" $.identity (quote $key) -}}
+    {{- with omit $volume.entry $.identity -}}
+      {{- $item = print $item (include "helpers.tplvalues.render" (dict "value" . "context" $.context) | nindent 2) -}}
     {{- end -}}
+    {{- $parts = append $parts $item -}}
   {{- end -}}
-  {{- $_ := set $rendered $.identity $key }}
-{{ toYaml (list $rendered) }}
 {{- end -}}
+{{- if $parts }}{{ join "\n" $parts }}{{ else }}[]{{ end -}}
 {{- end -}}
 
 {{- define "helpers.volumes.renderVolume" -}}
-{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" (list .context.Values.generic (.general | default dict) (.value | default dict)) "fields" (list "volumes" "extraVolumes") "identity" "name") | fromJson -}}
-{{- $legacy := include "helpers.volumes.renderVolumeLists" . -}}
-{{- if $entries -}}
-  {{- include "helpers.volumes.renderResolved" (dict "entries" $entries "legacy" $legacy "identity" "name" "kind" "volume" "context" .context) -}}
-{{- else -}}
-  {{- $legacy -}}
+{{- $scopes := list (.value | default dict) (.general | default dict) .context.Values.generic -}}
+{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" (reverse $scopes) "fields" (list "volumes" "extraVolumes") "identity" "name") | fromJson -}}
+{{- $parts := list -}}
+{{- range $scopes -}}
+  {{- if and (kindIs "slice" .volumes) .volumes -}}
+    {{- $parts = append $parts (include "helpers.volumes.typed" (dict "volumes" .volumes "context" $.context) | trimPrefix "\n") -}}
+  {{- end -}}
 {{- end -}}
+{{- range $scopes -}}
+  {{- if and (kindIs "slice" .extraVolumes) .extraVolumes -}}
+    {{- $parts = append $parts (include "helpers.tplvalues.render" (dict "value" .extraVolumes "context" $.context)) -}}
+  {{- end -}}
 {{- end -}}
-
-{{- define "helpers.volumes.renderVolumeLists" -}}
-{{- $ctx := .context -}}
-{{- $general := .general | default dict -}}
-{{- $val := .value | default dict -}}
-{{- $hasLists := false -}}
-{{- range $scope := list $val $general $ctx.Values.generic -}}
-{{- if and (kindIs "slice" $scope.volumes) $scope.volumes }}
-{{- $hasLists = true }}
-{{ include "helpers.volumes.typed" (dict "volumes" $scope.volumes "context" $ctx) }}
-{{- end }}
-{{- end -}}
-{{- range $scope := list $val $general $ctx.Values.generic -}}
-{{- if and (kindIs "slice" $scope.extraVolumes) $scope.extraVolumes }}
-{{- $hasLists = true }}
-{{ include "helpers.tplvalues.render" (dict "value" $scope.extraVolumes "context" $ctx) }}
-{{- end }}
-{{- end -}}
-{{- if not $hasLists -}}[]{{- end -}}
+{{- include "helpers.volumes.renderResolved" (dict "entries" $entries "listParts" $parts "identity" "name" "kind" "volume" "context" .context) -}}
 {{- end -}}
 
 {{- define "helpers.volumes.renderVolumeMounts" -}}
-{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" (list .context.Values.generic (.general | default dict) (.value | default dict)) "fields" (list "volumeMounts") "identity" "mountPath") | fromJson -}}
-{{- $legacy := include "helpers.volumes.renderVolumeMountLists" . -}}
-{{- if $entries -}}
-  {{- include "helpers.volumes.renderResolved" (dict "entries" $entries "legacy" $legacy "identity" "mountPath" "kind" "volumeMount" "context" .context) -}}
-{{- else -}}
-  {{- $legacy | default "[]" -}}
+{{- $scopes := list (.value | default dict) (.general | default dict) .context.Values.generic -}}
+{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" (reverse $scopes) "fields" (list "volumeMounts") "identity" "mountPath") | fromJson -}}
+{{- $parts := list -}}
+{{- range $scopes -}}
+  {{- range $mounts := list .volumeMounts .extraVolumeMounts -}}
+    {{- if and (kindIs "slice" $mounts) $mounts -}}
+      {{- $parts = append $parts (include "helpers.tplvalues.render" (dict "value" $mounts "context" $.context)) -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
-{{- end -}}
-
-{{- define "helpers.volumes.renderVolumeMountLists" -}}
-{{- $ctx := .context -}}
-{{- range $scope := list (.value | default dict) (.general | default dict) $ctx.Values.generic -}}
-{{- if and (kindIs "slice" $scope.volumeMounts) $scope.volumeMounts }}
-{{ include "helpers.tplvalues.render" (dict "value" $scope.volumeMounts "context" $ctx) }}
-{{- end }}
-{{- with $scope.extraVolumeMounts }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
-{{- end }}
-{{- end -}}
+{{- include "helpers.volumes.renderResolved" (dict "entries" $entries "listParts" $parts "identity" "mountPath" "kind" "volumeMount" "context" .context) -}}
 {{- end -}}
 
 {{- define "helpers.pod" -}}

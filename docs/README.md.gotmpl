@@ -202,9 +202,9 @@ Schema matching note:
 | `generic.helmVersion` | `generic.helmVersion: "v3.17.1"` | `""` | Optional Helm version override for capability checks. |
 | `generic.kubeVersion` | `generic.kubeVersion: "1.31.0"` | `""` | Optional Kubernetes version override for capability checks. |
 | `generic.apiVersions` | `generic.apiVersions.networking.k8s.io/v1/Ingress: true` | `{}` | Extra API-version availability overrides. |
-| `generic.volumes` | `generic.volumes: {shared: {type: configMap}}` | `[]` | Shared typed volumes, as a list or a map keyed by volume name. |
-| `generic.extraVolumes` | `generic.extraVolumes: {cache: {emptyDir: {}}}` | `[]` | Shared native volumes, as a list or a map keyed by volume name. |
-| `generic.volumeMounts` | `generic.volumeMounts: {/etc/shared: {name: shared}}` | `[]` | Shared mounts, as a list or a map keyed by mount path. |
+| `generic.volumes` | `generic.volumes: {shared: {type: configMap}}` | unset | Shared typed volumes, as a list or a map keyed by volume name. |
+| `generic.extraVolumes` | `generic.extraVolumes: {cache: {emptyDir: {}}}` | unset | Shared native volumes, as a list or a map keyed by volume name. |
+| `generic.volumeMounts` | `generic.volumeMounts: {/etc/shared: {name: shared}}` | unset | Shared mounts, as a list or a map keyed by mount path. |
 | `generic.extraVolumeMounts` | `generic.extraVolumeMounts: [{name: old, mountPath: /old}]` | `[]` | Deprecated list-only alias for `generic.volumeMounts`. |
 | `generic.extraImagePullSecrets` | `generic.extraImagePullSecrets: [{name: regcred}]` | `[]` | Extra pull secrets appended to workload pod specs. |
 | `generic.resources` | `generic.resources.requests.cpu: 100m` | `{}` | Last-resort container resources fallback. Applied when neither the container nor its workload `*General` sets `resources`. Allowed keys: `requests`, `limits`, `claims`. |
@@ -703,10 +703,13 @@ These reusable definitions are referenced across multiple value blocks and match
 |---|---|---|
 | `resourceGitopsConfig` | `gitops` in most resources (`services`, `ingresses`, workload entries, storage, RBAC, observability) | `commonLabels`, `commonAnnotations`, `argo.enabled`, `argo.syncWave`, `argo.syncOptions`, `argo.compareOptions`, `flux.enabled`, `flux.labels`, `flux.annotations` |
 | `baseWorkload` | `deployments.<name>`, `daemonSets.<name>`, `pods.<name>`, `statefulSets.<name>`, `jobs.<name>`, `cronJobs.<name>`, `hooks.<name>` | `disabled`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `extraSelectorLabels`, `gitops`, `serviceAccountName`, `automountServiceAccountToken`, `hostAliases`, `affinity`, `topologySpreadConstraints`, `priorityClassName`, `dnsPolicy`, `dnsConfig`, `restartPolicy`, `nodeSelector`, `tolerations`, `securityContext`, `imagePullSecrets`, `extraImagePullSecrets`, `terminationGracePeriodSeconds`, `resources`, `initContainers`, `containers`, `volumes`, `extraVolumes`, `usePredefinedAffinity` |
-| `baseWorkloadGeneral` | `deploymentsGeneral`, `daemonSetsGeneral`, `podsGeneral`, `statefulSetsGeneral`, `jobsGeneral`, `cronJobsGeneral`, `hooksGeneral` | Same fields as `baseWorkload`, plus default container environment fields `env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, and `envsFromSecret`. The `resources` field on a `*General` object sets the default container resources for all workloads in that family, overriding `generic.resources` but overridden by container-level `resources`. |
+| `baseWorkloadGeneral` | `deploymentsGeneral`, `daemonSetsGeneral`, `podsGeneral`, `statefulSetsGeneral`, `jobsGeneral`, `cronJobsGeneral`, `hooksGeneral` | Same fields as `baseWorkload`, plus container mounts (`volumeMounts`, list-only `extraVolumeMounts`) and environment defaults (`env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, `envsFromSecret`). The `resources` field on a `*General` object sets the default container resources for all workloads in that family, overriding `generic.resources` but overridden by container-level `resources`. |
 | `workloadContainer` | each item in `containers` and `initContainers` | `name`, `image`, `imageTag`, `imagePullPolicy`, `command`, `args`, `env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, `envsFromSecret`, `ports`, `lifecycle`, `startupProbe`, `livenessProbe`, `readinessProbe`, `resources`, `securityContext`, `volumeMounts`, `extraVolumeMounts`, `stdin`, `tty` |
 | `workloadContainerListOrMap` | `containers`, `initContainers` | `array` of `workloadContainer` or `map` of `<containerKey> -> workloadContainer`. |
-| `typedVolume` / `typedVolumeList` | `*.volumes`, `generic.volumes` | `name`, `type`, `originalName`, `defaultMode`, `items`, `sources`, `sizeLimit`, `medium`; list is `array` of these objects. |
+| `typedVolume` / `typedVolumeList` | Family and workload `volumes` lists | `name`, `type`, `originalName`, `defaultMode`, `items`, `sources`, `sizeLimit`, `medium`. `generic.volumes` keeps its free-form array schema for compatibility. |
+| `typedVolumeMap` | `generic`, family, and workload `volumes` maps | Keyed by volume name. Each entry is `null` or a `typedVolume` with `type` set to `configMap`, `secret`, `pvc`, `emptyDir`, or `projected`. |
+| `rawVolumeListOrMap` | `generic`, family, and workload `extraVolumes` | Native volume list or map keyed by volume name; map entries accept a volume object or `null`. |
+| `volumeMountListOrMap` | `generic`, family, and container `volumeMounts` | Native mount list or map keyed by mount path; map entries accept an object with a non-empty volume `name` or `null`. |
 
 ## Included Values Files
 
