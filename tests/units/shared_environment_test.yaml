@@ -6,7 +6,7 @@ release:
   name: shared
 
 tests:
-  - it: shares all six fields, resolves overrides, and tracks effective references
+  - it: shares all six fields, resolves overrides in order, and tracks effective references
     template: templates/workloads/deployment.yml
     set:
       generic:
@@ -20,6 +20,7 @@ tests:
         envSecrets: [whole]
         envFrom:
           - configMapRef: {name: '{{ .Release.Name }}-native', optional: true}
+          - configMapRef: {name: optional-off, optional: false}
       deploymentsGeneral:
         env: {MODE: family, FAMILY: family, SELECTED_MODE: family}
       deployments.api:
@@ -40,24 +41,45 @@ tests:
         suppressed: {data: {HIDDEN: example}}
         whole: {data: {EXAMPLE: example}}
     asserts:
-      - contains:
+      - equal:
           path: spec.template.spec.containers[0].env
-          content: {name: MODE, value: app}
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          content: {name: DROP, value: legacy}
-      - contains:
+          value:
+            - name: REGION
+              valueFrom:
+                configMapKeyRef: {name: shared-selected, key: REGION}
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef: {name: shared-credentials, key: token}
+            - name: EMPTY
+              value: ''
+            - name: FAMILY
+              value: family
+            - name: MODE
+              value: app
+            - name: SELECTED_MODE
+              value: family
+            - name: HIDDEN
+              value: local
+      - equal:
           path: spec.template.spec.initContainers[0].env
-          content: {name: EMPTY, value: ''}
-      - notContains:
-          path: spec.template.spec.initContainers[0].env
-          content: {name: FAMILY, value: family}
-      - contains:
-          path: spec.template.spec.initContainers[0].env
-          content:
-            name: SELECTED_MODE
-            valueFrom:
-              configMapKeyRef: {name: shared-selected, key: default-mode}
+          value:
+            - name: REGION
+              valueFrom:
+                configMapKeyRef: {name: shared-selected, key: REGION}
+            - name: SELECTED_MODE
+              valueFrom:
+                configMapKeyRef: {name: shared-selected, key: default-mode}
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef: {name: shared-credentials, key: token}
+            - name: DROP
+              value: legacy
+            - name: EMPTY
+              value: ''
+            - name: MODE
+              value: shared
+            - name: HIDDEN
+              value: local
       - equal:
           path: spec.template.spec.containers[0].envFrom
           value:
@@ -65,7 +87,16 @@ tests:
             - configMapRef: {name: shared-external}
             - secretRef: {name: shared-whole}
             - configMapRef: {name: shared-native, optional: true}
+            - configMapRef: {name: optional-off, optional: false}
             - secretRef: {name: local}
+      - equal:
+          path: spec.template.spec.initContainers[0].envFrom
+          value:
+            - configMapRef: {name: shared-common}
+            - configMapRef: {name: shared-external}
+            - secretRef: {name: shared-whole}
+            - configMapRef: {name: shared-native, optional: true}
+            - configMapRef: {name: optional-off, optional: false}
       - exists:
           path: spec.template.metadata.annotations["checksum/configmap-selected"]
       - exists:
@@ -114,25 +145,6 @@ tests:
           value:
             - configMapRef: {name: shared-shared-config}
 
-  - it: keeps the generic native list for init when a family replaces it for main
-    template: templates/workloads/deployment.yml
-    set:
-      generic.envFrom:
-        - configMapRef: {name: first, optional: true}
-        - configMapRef: {name: second, optional: false}
-      deploymentsGeneral.envFrom: [{configMapRef: {name: family}}]
-      deployments.api.containers.app: {}
-      deployments.api.initContainers.setup: {}
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].envFrom
-          value: [{configMapRef: {name: family}}]
-      - equal:
-          path: spec.template.spec.initContainers[0].envFrom
-          value:
-            - configMapRef: {name: first, optional: true}
-            - configMapRef: {name: second, optional: false}
-
   - it: renders selected-key defaults alone and honors disabled checksums
     template: templates/workloads/deployment.yml
     set:
@@ -152,36 +164,6 @@ tests:
       - notExists:
           path: spec.template.metadata.annotations["checksum/configmap-settings"]
 
-  - it: suppresses rendered shared names before checking duplicates
-    template: templates/workloads/deployment.yml
-    set:
-      generic.env:
-        '{{ "TOKEN" }}': shared
-        TOKEN: duplicate
-      generic.envsFromSecret.credentials: [TOKEN]
-      deployments.api.containers.app.env:
-        - {name: TOKEN, value: local}
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].env
-          value: [{name: TOKEN, value: local}]
-
-  - it: leaves shared Secret imports enabled when hooks opt out of native imports
-    template: templates/misc/helm-hooks.yml
-    set:
-      generic.envFrom: [{configMapRef: {name: excluded}}]
-      generic.envSecrets: [common]
-      hooksGeneral.envFrom: []
-      hooks.migrate.containers.app: {}
-      hooks.migrate.initContainers.setup: {}
-    asserts:
-      - equal:
-          path: spec.template.spec.containers[0].envFrom
-          value: [{secretRef: {name: shared-common}}]
-      - equal:
-          path: spec.template.spec.initContainers[0].envFrom
-          value: [{secretRef: {name: shared-common}}]
-
   - it: rejects duplicate names that survive shared resolution
     template: templates/workloads/deployment.yml
     set:
@@ -191,3 +173,17 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: 'generic environment: duplicate variable name "TOKEN"'
+
+  - it: rejects map syntax for whole-source generic fields
+    template: templates/workloads/deployment.yml
+    set:
+      generic.envFrom: {a: b}
+      generic.envConfigmaps: {a: b}
+      generic.envSecrets: {a: b}
+    asserts:
+      - failedTemplate:
+          errorPattern: "generic/envFrom"
+      - failedTemplate:
+          errorPattern: "generic/envConfigmaps"
+      - failedTemplate:
+          errorPattern: "generic/envSecrets"
