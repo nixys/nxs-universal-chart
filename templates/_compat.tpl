@@ -1052,6 +1052,12 @@ initContainers:
   {{- end }}
   image: {{ include "helpers.workloads.containerImage" (dict "container" $container "context" $) }}
   imagePullPolicy: {{ get $container "imagePullPolicy" | default $.Values.defaultImagePullPolicy }}
+  {{- with (get $container "restartPolicy") }}
+  {{- $restartPolicy := include "helpers.tplvalues.render" (dict "value" . "context" $) -}}
+  {{- if $restartPolicy }}
+  restartPolicy: {{ $restartPolicy }}
+  {{- end }}
+  {{- end }}
   {{- if get $container "stdin" }}
   stdin: {{ get $container "stdin" }}
   {{- end }}
@@ -1113,6 +1119,12 @@ containers:
   {{- end }}
   image: {{ include "helpers.workloads.containerImage" (dict "container" $container "context" $) }}
   imagePullPolicy: {{ get $container "imagePullPolicy" | default $.Values.defaultImagePullPolicy }}
+  {{- with (get $container "restartPolicy") }}
+  {{- $restartPolicy := include "helpers.tplvalues.render" (dict "value" . "context" $) -}}
+  {{- if $restartPolicy }}
+  restartPolicy: {{ $restartPolicy }}
+  {{- end }}
+  {{- end }}
   {{- if get $container "stdin" }}
   stdin: {{ get $container "stdin" }}
   {{- end }}

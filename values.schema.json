@@ -558,6 +558,9 @@
         "imagePullPolicy": {
           "$ref": "#/definitions/stringValue"
         },
+        "restartPolicy": {
+          "$ref": "#/definitions/stringValue"
+        },
         "command": {
           "anyOf": [
             {
