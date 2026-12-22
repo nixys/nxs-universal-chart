@@ -215,7 +215,7 @@ Schema matching note:
 | `generic.extraVolumeMounts` | `generic.extraVolumeMounts: [{name: old, mountPath: /old}]` | `[]` | Deprecated alias for `generic.volumeMounts`. |
 | `generic.extraImagePullSecrets` | `generic.extraImagePullSecrets: [{name: regcred}]` | `[]` | Extra pull secrets appended to workload pod specs. |
 | `generic.resources` | `generic.resources.requests.cpu: 100m` | `{}` | Last-resort container resources fallback. Applied when neither the container nor its workload `*General` sets `resources`. Allowed keys: `requests`, `limits`, `claims`. |
-| `generic.tolerations` | `generic.tolerations: [{key: dedicated, operator: Exists}]` | `[]` | Shared pod tolerations. |
+| `generic.tolerations` | `generic.tolerations: [{key: dedicated, operator: Exists}]` | `[]` | Shared pod tolerations used when the workload list is omitted or empty. The selected list supports Helm expressions evaluated in the root chart context. |
 | `generic.nodeSelector` | `generic.nodeSelector.nodepool: apps` | `{}` | Shared node selector applied to workloads when omitted per workload. |
 | `generic.topologySpreadConstraints` | `generic.topologySpreadConstraints: [{maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway}]` | `[]` | Shared topology spread constraints for workloads. |
 | `generic.hostAliases` | `generic.hostAliases: [{ip: 10.0.0.1, hostnames: [internal.local]}]` | `[]` | Shared host aliases block. |
@@ -223,6 +223,7 @@ Schema matching note:
 | `generic.dnsPolicy` | `generic.dnsPolicy: "ClusterFirst"` | `""` | Shared DNS policy for workload pods. |
 | `generic.dnsConfig` | `generic.dnsConfig: {options: [{name: ndots, value: "2"}]}` | `{}` | Shared `dnsConfig` for workload pods; rendered as-is into `spec.dnsConfig` unless overridden per workload. |
 | `generic.serviceAccountName` | `generic.serviceAccountName: "deployer"` | `""` | Default service account name when workload-level field is omitted. |
+| `generic.enableServiceLinks` | `generic.enableServiceLinks: false` | Kubernetes default (`true`) | Controls Service environment variable injection. Workload-specific values override `*General`, which overrides `generic`. |
 | `generic.automountServiceAccountToken` | `generic.automountServiceAccountToken: false` | `n/a` | Default `automountServiceAccountToken` for workload pods when omitted per workload. |
 | `generic.usePredefinedAffinity` | `generic.usePredefinedAffinity: true` | `false` | Enables generated affinity presets when explicit affinity is not set. Disabled by default since v3.1.1: no `affinity` block is rendered unless requested. |
 
@@ -282,6 +283,7 @@ Fields set on a `*General` object act as defaults for every workload in that fam
 | `extraSelectorLabels` | `extraSelectorLabels.component: api` | `n/a` | Additional labels for selectors and selected pods. |
 | `gitops` | `gitops.argo.syncWave: "20"` | `n/a` | Resource-level GitOps overrides (Argo/Flux/common labels/annotations). |
 | `serviceAccountName` | `serviceAccountName: deployer` | `""` (via generic fallback) | ServiceAccount used by workload pods. |
+| `enableServiceLinks` | `enableServiceLinks: false` | `*General` or `generic` fallback | Sets Service environment variable injection for this workload. Accepts `true` or `false`. |
 | `automountServiceAccountToken` | `automountServiceAccountToken: false` | `n/a` (or generic fallback) | Controls mounting of the pod service-account token. |
 | `hostAliases` | `hostAliases: [{ip: 10.0.0.1, hostnames: [db.local]}]` | `[]` (or generic fallback) | Pod host aliases. |
 | `affinity` | `affinity.nodeAffinity: {...}` | `generated` when enabled | Explicit affinity; overrides generated presets. |
@@ -291,7 +293,7 @@ Fields set on a `*General` object act as defaults for every workload in that fam
 | `dnsConfig` | `dnsConfig: {options: [{name: ndots, value: "2"}]}` | `{}` (or generic fallback) | Pod DNS configuration (`nameservers`, `searches`, `options`). |
 | `restartPolicy` | `restartPolicy: Never` | `n/a` | Restart policy; typically set explicitly for Pod/Job-like workloads. |
 | `nodeSelector` | `nodeSelector.nodepool: apps` | `n/a` (or generic fallback) | Node selector labels for scheduling. |
-| `tolerations` | `tolerations: [{key: dedicated, operator: Exists}]` | `[]` (or generic fallback) | Pod tolerations list. |
+| `tolerations` | `tolerations: [{key: dedicated, operator: Exists}]` | `[]` (or generic fallback) | A non-empty workload list replaces `generic.tolerations`. Helm expressions in the selected list can reference `.Values` and `.Release`. If both lists are omitted or empty, the manifest omits `tolerations`. |
 | `securityContext` | `securityContext.runAsNonRoot: true` | `n/a` | Pod-level security context. Add `mergeWithGeneric: true` to merge with `generic.podSecurityContext`. |
 | `imagePullSecrets` / `extraImagePullSecrets` | `extraImagePullSecrets: [{name: regcred}]` | `[]` | Additional pull secrets for workload pod specs. |
 | `terminationGracePeriodSeconds` | `terminationGracePeriodSeconds: 30` | `n/a` | Grace period before forced pod termination. |
@@ -310,6 +312,7 @@ These fields apply to each entry in `containers` and `initContainers`.
 | `name` | `name: api` | deterministic fallback | Explicit container name. |
 | `image` / `imageTag` | `image: nginx`, `imageTag: "1.27.5"` | `defaultImage` / `defaultImageTag` | Image and tag for container. `imageTag` also accepts numeric values, which are rendered as strings. |
 | `imagePullPolicy` | `imagePullPolicy: IfNotPresent` | `defaultImagePullPolicy` | Pull policy override for container. |
+| `restartPolicy` | `restartPolicy: Always` | `n/a` | Container-level restart policy (for example, `Always` on an `initContainers` entry for a native sidecar container). |
 | `command` / `args` | `command: ["sh","-c"]`, `args: ["sleep 3600"]` | `n/a` | Command and args (also overridden by diagnostic mode). |
 | `env` | `env: {APP_MODE: "prod"}` | `n/a` | Map keyed by variable name, or a native Kubernetes `env` list. |
 | `envFrom` | `envFrom: [{configMapRef: {name: app-settings}}]` | `n/a` | Native Kubernetes `envFrom` list. |
@@ -320,9 +323,11 @@ These fields apply to each entry in `containers` and `initContainers`.
 | `startupProbe`, `livenessProbe`, `readinessProbe` | `startupProbe.httpGet.path: /healthz` | `n/a` | Probe configuration blocks. |
 | `resources` | `resources.requests.cpu: 100m` | `n/a` | CPU/memory requests and limits. Resolved with three-level fallback: container `resources` → workload `*General.resources` → `generic.resources`. Allowed keys: `requests`, `limits`, `claims`. |
 | `securityContext` | `securityContext.readOnlyRootFilesystem: true` | `n/a` | Container-level security context. Add `mergeWithGeneric: true` to merge with `generic.containerSecurityContext`. |
-| `volumeMounts`, `extraVolumeMounts` | `volumeMounts: [{name: app, mountPath: /etc/app}]` | `[]` | Volume mounts merged with shared/global mounts. |
+| `volumeMounts`, `extraVolumeMounts` | `volumeMounts: {/etc/app: {name: app}}` | `[]` | Container mounts inherit shared mounts; `extraVolumeMounts` remains list-only. |
 | `stdin` | `stdin: true` | `false` | Whether this container should allocate a buffer for stdin in the container runtime. |
 | `tty` | `tty: true` | `false` | Whether this container should allocate a TTY for itself, also requires `stdin` to be true. |
+| `terminationMessagePath` | `terminationMessagePath: /tmp/termination-log` | `/dev/termination-log` (Kubernetes) | Path inside the container where the application writes its termination message. |
+| `terminationMessagePolicy` | `terminationMessagePolicy: FallbackToLogsOnError` | `File` (Kubernetes) | `File` reads the message from the file. `FallbackToLogsOnError` uses the end of the container log if the file is empty and the container exits with an error. |
 
 In the map form, a value is a string, an object with only `valueFrom`, for example `POD_NAME: {valueFrom: {fieldRef: {fieldPath: metadata.name}}}`, or `null` to drop a variable set in an earlier values file. Quote values such as `"false"` or `"123"` to keep them as strings. Templates are rendered in keys and values. Rendering fails if a key renders to an empty name or two keys render to the same name. Map entries are sorted by key in byte order before templates are rendered: uppercase letters come before lowercase ones, and keys starting with `{{` come last. Use the native list when order matters within one map, for example when a value uses `$(OTHER_VAR)` to reference an entry that sorts after it. Use the same form for a path in all values files: Helm replaces a list with a map, or a map with a list, instead of merging them.
 
@@ -355,7 +360,7 @@ These tables list only fields that are unique to a workload family. Shared knobs
 
 | Field | Example | Default | Description |
 |---|---|---|---|
-| `deployments.<name>.replicas` | `replicas: 3` | Kubernetes default (`1`) | Number of desired deployment replicas. The field is omitted when unset, and also when an enabled `hpas.<name>` entry targets this Deployment (`scaleTargetRef.kind: Deployment`), so the HPA keeps ownership of the replica count across Helm upgrades. |
+| `deployments.<name>.replicas` | `replicas: 3` | `deploymentsGeneral.replicas` | Desired Deployment replica count. An explicit `0` overrides the family default. See [Replica Count and Autoscaling](#replica-count-and-autoscaling). |
 | `deployments.<name>.strategy` | `strategy.rollingUpdate.maxUnavailable: 1` | `n/a` | Deployment strategy block. |
 | `deployments.<name>.progressDeadlineSeconds` | `progressDeadlineSeconds: 600` | `600` | Rollout progress deadline in seconds. |
 | `deployments.<name>.revisionHistoryLimit` | `revisionHistoryLimit: 3` | `n/a` | Number of old ReplicaSets retained for rollback. Defaults to the Kubernetes default (10) when unset; falls back to `deploymentsGeneral.revisionHistoryLimit`. |
@@ -378,9 +383,10 @@ These tables list only fields that are unique to a workload family. Shared knobs
 
 | Field | Example | Default | Description |
 |---|---|---|---|
-| `statefulSets.<name>.replicas` | `replicas: 2` | Kubernetes default (`1`) | Number of desired StatefulSet replicas. The field is omitted when unset, and also when an enabled `hpas.<name>` entry targets this StatefulSet (`scaleTargetRef.kind: StatefulSet`), so the HPA keeps ownership of the replica count across Helm upgrades. |
+| `statefulSets.<name>.replicas` | `replicas: 2` | `statefulSetsGeneral.replicas` | Desired StatefulSet replica count. An explicit `0` overrides the family default. See [Replica Count and Autoscaling](#replica-count-and-autoscaling). |
 | `statefulSets.<name>.strategy` | `strategy.type: RollingUpdate` | `n/a` | StatefulSet update strategy. |
 | `statefulSets.<name>.serviceName` | `serviceName: headless` | `<resource key>` | Governing service name used by StatefulSet. |
+| `statefulSets.<name>.podManagementPolicy` | `podManagementPolicy: Parallel` | Kubernetes default (`OrderedReady`) | Controls pod creation and deletion during scaling. Accepts `OrderedReady` or `Parallel`. The chart omits the field when unset. Kubernetes does not allow changing the policy on an existing StatefulSet. |
 | `statefulSets.<name>.minReadySeconds` | `minReadySeconds: 10` | `n/a` | Minimum ready time per pod. |
 | `statefulSets.<name>.volumeClaimTemplates` | `volumeClaimTemplates: [{...}]` | `n/a` | PVC templates for StatefulSet pods. |
 | `statefulSets.<name>.revisionHistoryLimit` | `revisionHistoryLimit: 3` | `n/a` | Number of old ControllerRevisions retained for rollback. Defaults to the Kubernetes default (10) when unset; falls back to `statefulSetsGeneral.revisionHistoryLimit`. |
@@ -427,20 +433,28 @@ Each `*General` object accepts all fields from [Common Workload Entry Fields](#c
 
 Empty or `null` entries in `envConfigmaps` and `envSecrets` are ignored. If no valid entries remain, the `envFrom` block is not rendered.
 
+#### Replica Count and Autoscaling
+
+Deployments and StatefulSets inherit their family's `replicas` when the workload does not set it. Both levels preserve an explicit `0`. If neither level sets a count, the chart omits `spec.replicas` and Kubernetes defaults it to `1` on creation. Leave `replicas` unset at both levels for workloads you scale manually or with an external autoscaler, since an explicit count can reset scaling during a Helm upgrade.
+
+If an enabled chart-defined HPA targets the workload by name and kind, the chart omits `spec.replicas` even if either level sets it. An HPA that is disabled or targets another workload does not suppress the count.
+
 #### deploymentsGeneral
 
 All [Common Workload Entry Fields](#common-workload-entry-fields) plus:
 
 | Field | Example | Default | Description |
 |---|---|---|---|
+| `deploymentsGeneral.replicas` | `replicas: 2` | unset | Non-negative integer fallback for Deployments that omit their own count. |
 | `deploymentsGeneral.strategy` | `strategy.type: RollingUpdate` | `n/a` | Default deployment strategy for all Deployments. |
 | `deploymentsGeneral.progressDeadlineSeconds` | `progressDeadlineSeconds: 600` | `n/a` | Default rollout progress deadline in seconds. |
 | `deploymentsGeneral.revisionHistoryLimit` | `revisionHistoryLimit: 3` | `n/a` | Default number of old ReplicaSets retained for all Deployments. |
 
-Example - set default environment sources for every Deployment container:
+Example - set a replica count for Deployments and default environment sources for their main containers:
 
 ```yaml
 deploymentsGeneral:
+  replicas: 2
   envSecrets:
     - web-monolith-secret-envs
   envConfigmaps:
@@ -467,6 +481,7 @@ All [Common Workload Entry Fields](#common-workload-entry-fields) plus:
 
 | Field | Example | Default | Description |
 |---|---|---|---|
+| `statefulSetsGeneral.replicas` | `replicas: 1` | unset | Non-negative integer fallback for StatefulSets that omit their own count. |
 | `statefulSetsGeneral.strategy` | `strategy.type: RollingUpdate` | `n/a` | Default update strategy for all StatefulSets. |
 | `statefulSetsGeneral.minReadySeconds` | `minReadySeconds: 10` | `n/a` | Default minimum ready seconds per pod. |
 | `statefulSetsGeneral.volumeClaimTemplates` | `volumeClaimTemplates: [{...}]` | `n/a` | Default PVC templates applied to all StatefulSets. |
@@ -570,13 +585,13 @@ All [Common Workload Entry Fields](#common-workload-entry-fields) and all [jobsG
 |---|---|---|---|
 | `ingresses` | `ingresses.app.example.com.hosts: [...]` | `{}` | Ingress resources keyed by host/logical name. |
 | `ingresses.<name>.disabled` | `disabled: true` | `false` | Disables rendering of an ingress entry. |
-| `ingresses.<name>.name` | `name: public` | key/host | Optional explicit ingress resource name suffix. |
+| `ingresses.<name>.name` | `name: public` | Ingress entry key | Ingress resource name suffix. Helm evaluates it in the root chart context before applying the chart's naming rules. Set an explicit valid name when the entry key is a wildcard such as `*.example.com`. |
 | `ingresses.<name>.labels` / `annotations` | `annotations.nginx.ingress.kubernetes.io/rewrite-target: "/"` | `{}` | Extra metadata for ingress resource. |
 | `ingresses.<name>.gitops` | `gitops.argo.syncOptions: ["ServerSideApply=true"]` | `{}` | Resource-level GitOps metadata overlay. |
 | `ingresses.<name>.ingressClassName` | `ingressClassName: nginx` | `n/a` | Ingress class name. |
-| `ingresses.<name>.hosts` | `hosts: [{hostname: app.example.com, paths: [...]}]` | `required` | Hosts and path mappings. |
+| `ingresses.<name>.hosts` | `hosts: [{hostname: '*.example.com', paths: [...]}]` | `required` | Hosts and path mappings. An omitted `hostname` falls back to the Ingress entry key. The chart evaluates Helm expressions and emits hostnames as YAML strings in the rules and generated TLS entries. |
 | `ingresses.<name>.certManager` | `certManager.issuerName: letsencrypt` | `n/a` | Cert-manager integration block. |
-| `ingresses.<name>.tlsName` | `tlsName: app-tls` | auto `<name>-tls` | Optional TLS secret name override. |
+| `ingresses.<name>.tlsName` | `tlsName: app-tls` | `<resolved Ingress name>-tls` | Explicit TLS Secret name for the cert-manager entry. When omitted, the chart appends `-tls` to the rendered Ingress `metadata.name`. |
 | `ingresses.<name>.extraTls` | `extraTls: [{hosts:[...], secretName: tls2}]` | `n/a` | Additional TLS entries. |
 
 #### NetworkPolicies
@@ -705,9 +720,12 @@ These reusable definitions are referenced across multiple value blocks and match
 | `resourceGitopsConfig` | `gitops` in most resources (`services`, `ingresses`, workload entries, storage, RBAC, observability) | `commonLabels`, `commonAnnotations`, `argo.enabled`, `argo.syncWave`, `argo.syncOptions`, `argo.compareOptions`, `flux.enabled`, `flux.labels`, `flux.annotations` |
 | `baseWorkload` | `deployments.<name>`, `daemonSets.<name>`, `pods.<name>`, `statefulSets.<name>`, `jobs.<name>`, `cronJobs.<name>`, `hooks.<name>` | `disabled`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `extraSelectorLabels`, `gitops`, `serviceAccountName`, `automountServiceAccountToken`, `hostAliases`, `affinity`, `topologySpreadConstraints`, `priorityClassName`, `dnsPolicy`, `dnsConfig`, `restartPolicy`, `nodeSelector`, `tolerations`, `securityContext`, `imagePullSecrets`, `extraImagePullSecrets`, `terminationGracePeriodSeconds`, `resources`, `initContainers`, `containers`, `volumes`, `extraVolumes`, `usePredefinedAffinity` |
 | `baseWorkloadGeneral` | `deploymentsGeneral`, `daemonSetsGeneral`, `podsGeneral`, `statefulSetsGeneral`, `jobsGeneral`, `cronJobsGeneral`, `hooksGeneral` | Same fields as `baseWorkload`, plus default container environment fields `env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, and `envsFromSecret`. The `resources` field on a `*General` object sets the default container resources for all workloads in that family, overriding `generic.resources` but overridden by container-level `resources`. |
-| `workloadContainer` | each item in `containers` and `initContainers` | `name`, `image`, `imageTag`, `imagePullPolicy`, `command`, `args`, `env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, `envsFromSecret`, `ports`, `lifecycle`, `startupProbe`, `livenessProbe`, `readinessProbe`, `resources`, `securityContext`, `volumeMounts`, `extraVolumeMounts`, `stdin`, `tty` |
+| `workloadContainer` | each item in `containers` and `initContainers` | `name`, `image`, `imageTag`, `imagePullPolicy`, `command`, `args`, `env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, `envsFromSecret`, `ports`, `lifecycle`, `startupProbe`, `livenessProbe`, `readinessProbe`, `resources`, `securityContext`, `volumeMounts`, `extraVolumeMounts`, `stdin`, `tty`, `terminationMessagePath`, `terminationMessagePolicy` |
 | `workloadContainerListOrMap` | `containers`, `initContainers` | `array` of `workloadContainer` or `map` of `<containerKey> -> workloadContainer`. |
-| `typedVolume` / `typedVolumeList` | `*.volumes`, `generic.volumes` | `name`, `type`, `originalName`, `defaultMode`, `items`, `sources`, `sizeLimit`, `medium`; list is `array` of these objects. |
+| `typedVolume` / `typedVolumeList` | Family and workload `volumes` lists | `name`, `type`, `originalName`, `defaultMode`, `items`, `sources`, `sizeLimit`, `medium`. `generic.volumes` keeps its free-form array schema for compatibility. |
+| `typedVolumeMap` | `generic`, family, and workload `volumes` maps | Keyed by volume name. Each entry is `null` or a `typedVolume` with `type` set to `configMap`, `secret`, `pvc`, `emptyDir`, or `projected`. |
+| `rawVolumeListOrMap` | `generic`, family, and workload `extraVolumes` | Native volume list or map keyed by volume name; map entries accept a volume object or `null`. |
+| `volumeMountListOrMap` | `generic`, family, and container `volumeMounts` | Native mount list or map keyed by mount path; map entries accept an object with a non-empty volume `name` or `null`. |
 
 ## Included Values Files
 

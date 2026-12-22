@@ -1,0 +1,49 @@
+suite: container restartPolicy
+templates:
+  - templates/workloads/deployment.yml
+release:
+  name: smoke-test
+  namespace: default
+
+tests:
+  - it: renders restartPolicy on initContainers defined as a map and omits it when unset
+    set:
+      deployments.app.initContainers.sidecar.image: busybox
+      deployments.app.initContainers.sidecar.imageTag: "1.36.1"
+      deployments.app.initContainers.sidecar.restartPolicy: Always
+      deployments.app.containers.main.image: nginx
+      deployments.app.containers.main.imageTag: "1.27.5"
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].restartPolicy
+          value: Always
+      - notExists:
+          path: spec.template.spec.containers[0].restartPolicy
+
+  - it: renders restartPolicy on initContainers defined as a list
+    set:
+      deployments.app.initContainers:
+        - name: sidecar
+          image: busybox
+          imageTag: "1.36.1"
+          restartPolicy: Always
+      deployments.app.containers.main.image: nginx
+      deployments.app.containers.main.imageTag: "1.27.5"
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].restartPolicy
+          value: Always
+
+  - it: renders restartPolicy on main containers and omits it on initContainers when unset
+    set:
+      deployments.app.initContainers.setup.image: busybox
+      deployments.app.initContainers.setup.imageTag: "1.36.1"
+      deployments.app.containers.main.image: nginx
+      deployments.app.containers.main.imageTag: "1.27.5"
+      deployments.app.containers.main.restartPolicy: OnFailure
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers[0].restartPolicy
+      - equal:
+          path: spec.template.spec.containers[0].restartPolicy
+          value: OnFailure
