@@ -1014,6 +1014,13 @@ automountServiceAccountToken: {{ .automountServiceAccountToken }}
 {{- else if and $.Values.generic (hasKey $.Values.generic "automountServiceAccountToken") }}
 automountServiceAccountToken: {{ $.Values.generic.automountServiceAccountToken }}
 {{- end }}
+{{- if hasKey . "enableServiceLinks" }}
+enableServiceLinks: {{ .enableServiceLinks }}
+{{- else if hasKey $general "enableServiceLinks" }}
+enableServiceLinks: {{ $general.enableServiceLinks }}
+{{- else if hasKey ($.Values.generic | default dict) "enableServiceLinks" }}
+enableServiceLinks: {{ $.Values.generic.enableServiceLinks }}
+{{- end }}
 {{- if .hostAliases }}
 hostAliases: {{- include "helpers.tplvalues.render" (dict "value" .hostAliases "context" $) | nindent 2 }}
 {{- else if $.Values.generic.hostAliases }}
@@ -1066,15 +1073,8 @@ nodeSelector: {{- include "helpers.tplvalues.render" (dict "value" .nodeSelector
 {{- else if $.Values.generic.nodeSelector }}
 nodeSelector: {{- include "helpers.tplvalues.render" (dict "value" $.Values.generic.nodeSelector "context" $) | nindent 2 }}
 {{- end }}
-{{- $combinedTolerations := list -}}
-{{- if .tolerations }}
-{{- $combinedTolerations = .tolerations -}}
-{{- else if $.Values.generic.tolerations }}
-{{- $combinedTolerations = $.Values.generic.tolerations -}}
-{{- end }}
-{{- if $combinedTolerations }}
-tolerations:
-{{ toYaml $combinedTolerations | nindent 2 }}
+{{- with .tolerations | default $.Values.generic.tolerations }}
+tolerations: {{- include "helpers.tplvalues.render" (dict "value" . "context" $) | nindent 2 }}
 {{- end }}
 {{- include "helpers.securityContext" (dict "securityContext" .securityContext "genericSecurityContext" $.Values.generic.podSecurityContext "context" $) }}
 {{- if or $.Values.imagePullSecrets $.Values.generic.extraImagePullSecrets .imagePullSecrets .extraImagePullSecrets }}

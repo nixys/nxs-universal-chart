@@ -150,6 +150,7 @@
           "$ref": "#/definitions/k8sResources"
         },
         "tolerations": {
+          "description": "Templatable fallback list used when workload tolerations are omitted or empty.",
           "$ref": "#/definitions/freeFormArray"
         },
         "nodeSelector": {
@@ -172,6 +173,9 @@
         },
         "serviceAccountName": {
           "$ref": "#/definitions/stringValue"
+        },
+        "enableServiceLinks": {
+          "type": "boolean"
         },
         "automountServiceAccountToken": {
           "type": "boolean"
@@ -940,6 +944,7 @@
     },
     "ingressResource": {
       "type": ["object", "null"],
+      "description": "Ingress configuration. The name suffix and hostnames support Helm template expressions.",
       "additionalProperties": true,
       "properties": {
         "disabled": {
@@ -1446,6 +1451,9 @@
         "serviceAccountName": {
           "$ref": "#/definitions/stringValue"
         },
+        "enableServiceLinks": {
+          "type": "boolean"
+        },
         "automountServiceAccountToken": {
           "type": "boolean"
         },
@@ -1474,6 +1482,7 @@
           "$ref": "#/definitions/freeFormObject"
         },
         "tolerations": {
+          "description": "Templatable workload list. A non-empty list replaces generic.tolerations.",
           "$ref": "#/definitions/freeFormArray"
         },
         "securityContext": {
@@ -1542,6 +1551,10 @@
           "type": ["object", "null"],
           "additionalProperties": true,
           "properties": {
+            "replicas": {
+              "type": "integer",
+              "minimum": 0
+            },
             "strategy": {
               "$ref": "#/definitions/freeFormObject"
             },
@@ -1644,6 +1657,10 @@
             "serviceName": {
               "$ref": "#/definitions/stringValue"
             },
+            "podManagementPolicy": {
+              "type": "string",
+              "enum": ["OrderedReady", "Parallel"]
+            },
             "minReadySeconds": {
               "type": "integer"
             },
@@ -1663,6 +1680,10 @@
           "type": ["object", "null"],
           "additionalProperties": true,
           "properties": {
+            "replicas": {
+              "type": "integer",
+              "minimum": 0
+            },
             "strategy": {
               "$ref": "#/definitions/freeFormObject"
             },
