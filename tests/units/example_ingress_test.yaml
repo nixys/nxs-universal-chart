@@ -41,3 +41,58 @@ tests:
           value: http
       - notExists:
           path: spec.tls
+
+  - it: renders wildcard hosts and derives the TLS secret name from the resolved Ingress name
+    set:
+      generic.clusterDomain: example.net
+      ingresses:
+        '*.example.org':
+          name: '{{ .Release.Namespace }}-public'
+          certManager:
+            originalIssuerName: letsencrypt
+          hosts:
+            - paths: [{serviceName: api, servicePort: http}]
+            - hostname: '*.example.com'
+              paths: [{serviceName: api, servicePort: http}]
+            - hostname: '*.{{ .Values.generic.clusterDomain }}'
+              paths: [{serviceName: api, servicePort: http}]
+    asserts:
+      - equal:
+          path: metadata.name
+          value: smoke-test-default-public
+      - equal:
+          path: spec.rules[0].host
+          value: '*.example.org'
+      - equal:
+          path: spec.rules[1].host
+          value: '*.example.com'
+      - equal:
+          path: spec.rules[2].host
+          value: '*.example.net'
+      - equal:
+          path: spec.tls[0]
+          value:
+            hosts: ['*.example.org', '*.example.com', '*.example.net']
+            secretName: smoke-test-default-public-tls
+
+  - it: preserves an explicit TLS secret name and additional TLS entries
+    set:
+      ingresses:
+        app.example.com:
+          name: '{{ .Release.Namespace }}-public'
+          certManager:
+            originalIssuerName: letsencrypt
+          tlsName: custom-tls
+          extraTls:
+            - hosts: [extra.example.com]
+              secretName: extra-tls
+          hosts:
+            - paths: [{serviceName: api, servicePort: http}]
+    asserts:
+      - equal:
+          path: spec.tls
+          value:
+            - hosts: [app.example.com]
+              secretName: custom-tls
+            - hosts: [extra.example.com]
+              secretName: extra-tls
