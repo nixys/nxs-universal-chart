@@ -38,8 +38,14 @@ generic:
   containerSecurityContext:
     readOnlyRootFilesystem: true
   environment: production
+  tolerations:
+    - key: dedicated
+      operator: Equal
+      value: '{{ .Values.generic.environment }}'
+      effect: NoSchedule
   clusterDomain: cluster.local
   sharedTag: "1.27.5"
+  enableServiceLinks: false
   automountServiceAccountToken: false
   storageClass: standard
   topologySpreadConstraints:
@@ -50,11 +56,11 @@ generic:
         matchLabels:
           app.kubernetes.io/name: '{{ include "helpers.app.name" $ }}'
   volumeMounts:
-    - name: shared-config
-      mountPath: /opt/shared
+    /opt/shared:
+      name: shared-config
       readOnly: true
   volumes:
-    - name: shared-config
+    shared-config:
       type: configMap
 
 envs:
@@ -138,6 +144,8 @@ networkPolicies:
         - Ingress
 
 deploymentsGeneral:
+  # Not rendered for api while hpas.api targets the Deployment.
+  replicas: 2
   podAnnotations:
     checksum/envs: '{{ include "helpers.workload.checksum" (printf "%s%s" $.Values.envs $.Values.envsString) }}'
 
@@ -152,8 +160,6 @@ deployments:
         syncWave: "10"
         syncOptions:
           - ServerSideApply=true
-    # Not rendered while hpas.api targets this Deployment: the HPA owns the replica count.
-    replicas: 2
     extraSelectorLabels:
       component: api
     serviceAccountName: deployer
@@ -260,14 +266,17 @@ pods:
         args:
           - sleep 3600
 
+statefulSetsGeneral:
+  replicas: 1
+
 statefulSets:
   worker:
     labels:
       component: worker
     annotations:
       note: background-processor
-    replicas: 1
     serviceName: headless
+    podManagementPolicy: Parallel
     extraSelectorLabels:
       component: worker
     containers:
@@ -396,6 +405,8 @@ jobs:
 
 ingresses:
   app.example.com:
+    # Optional templated name suffix. Set a valid explicit name for a wildcard key.
+    # name: '{{ .Release.Namespace }}-public'
     labels:
       component: api
     ingressClassName: nginx

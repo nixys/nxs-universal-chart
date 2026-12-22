@@ -28,6 +28,9 @@ tests:
           path: spec.serviceName
           value: universal-blue-headless
       - equal:
+          path: spec.podManagementPolicy
+          value: Parallel
+      - equal:
           path: spec.selector.matchLabels.component
           value: worker
       - equal:
@@ -74,3 +77,25 @@ tests:
       - equal:
           path: spec.template.spec.volumes[1].configMap.name
           value: universal-blue-shared-config
+
+  - it: renders OrderedReady when explicitly configured
+    set:
+      statefulSets.worker.podManagementPolicy: OrderedReady
+    asserts:
+      - equal:
+          path: spec.podManagementPolicy
+          value: OrderedReady
+
+  - it: leaves the pod management policy unset by default
+    set:
+      statefulSets.worker.replicas: 1
+    asserts:
+      - notExists:
+          path: spec.podManagementPolicy
+
+  - it: rejects an unsupported pod management policy
+    set:
+      statefulSets.worker.podManagementPolicy: Sequential
+    asserts:
+      - failedTemplate:
+          errorPattern: 'podManagementPolicy.*must be one of'

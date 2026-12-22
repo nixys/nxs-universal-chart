@@ -50,7 +50,9 @@ spec:
         {{- include "helpers.workloads.podAnnotations" (dict "context" $ "general" $general "value" $hook) | nindent 8 }}
     spec:
       {{- include "helpers.pod" (dict "value" $hook "general" $general "name" $name "context" $) | nindent 6 }}
-      restartPolicy: {{ $hook.restartPolicy | default "Never" }}
+      {{- if not $hook.restartPolicy }}
+      restartPolicy: Never
+      {{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

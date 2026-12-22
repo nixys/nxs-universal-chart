@@ -50,7 +50,9 @@ spec:
         {{- include "helpers.workloads.podAnnotations" (dict "context" $ "general" $general "value" $job) | nindent 8 }}
     spec:
       {{- include "helpers.pod" (dict "value" $job "general" $general "name" $name "context" $) | nindent 6 }}
-      restartPolicy: {{ $job.restartPolicy | default "Never" }}
+      {{- if not $job.restartPolicy }}
+      restartPolicy: Never
+      {{- end }}
 {{- if $job.commandDurationAlert }}
 ---
 apiVersion: monitoring.coreos.com/v1

@@ -129,13 +129,16 @@
           "$ref": "#/definitions/apiVersionOverrideMap"
         },
         "volumes": {
-          "$ref": "#/definitions/freeFormArray"
+          "anyOf": [
+            { "$ref": "#/definitions/freeFormArray" },
+            { "$ref": "#/definitions/typedVolumeMap" }
+          ]
         },
         "extraVolumes": {
-          "$ref": "#/definitions/freeFormArray"
+          "$ref": "#/definitions/rawVolumeListOrMap"
         },
         "volumeMounts": {
-          "$ref": "#/definitions/freeFormArray"
+          "$ref": "#/definitions/volumeMountListOrMap"
         },
         "extraVolumeMounts": {
           "$ref": "#/definitions/freeFormArray"
@@ -147,6 +150,7 @@
           "$ref": "#/definitions/k8sResources"
         },
         "tolerations": {
+          "description": "Templatable fallback list used when workload tolerations are omitted or empty.",
           "$ref": "#/definitions/freeFormArray"
         },
         "nodeSelector": {
@@ -169,6 +173,9 @@
         },
         "serviceAccountName": {
           "$ref": "#/definitions/stringValue"
+        },
+        "enableServiceLinks": {
+          "type": "boolean"
         },
         "automountServiceAccountToken": {
           "type": "boolean"
@@ -614,7 +621,7 @@
           "$ref": "#/definitions/freeFormObject"
         },
         "volumeMounts": {
-          "$ref": "#/definitions/freeFormArray"
+          "$ref": "#/definitions/volumeMountListOrMap"
         },
         "extraVolumeMounts": {
           "$ref": "#/definitions/freeFormArray"
@@ -710,6 +717,53 @@
       "items": {
         "$ref": "#/definitions/typedVolume"
       }
+    },
+    "typedVolumeMap": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/definitions/nonEmptyString" },
+      "additionalProperties": {
+        "allOf": [
+          { "$ref": "#/definitions/typedVolume" },
+          {
+            "required": ["type"],
+            "properties": {
+              "type": { "enum": ["configMap", "secret", "pvc", "emptyDir", "projected"] }
+            }
+          }
+        ]
+      }
+    },
+    "rawVolumeListOrMap": {
+      "anyOf": [
+        { "$ref": "#/definitions/freeFormArray" },
+        {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/nonEmptyString" },
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "properties": {
+              "name": { "$ref": "#/definitions/stringValue" }
+            }
+          }
+        }
+      ]
+    },
+    "volumeMountListOrMap": {
+      "anyOf": [
+        { "$ref": "#/definitions/freeFormArray" },
+        {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/nonEmptyString" },
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "required": ["name"],
+            "properties": {
+              "name": { "$ref": "#/definitions/nonEmptyString" },
+              "mountPath": { "$ref": "#/definitions/stringValue" }
+            }
+          }
+        }
+      ]
     },
     "resourceMetadataGeneralConfig": {
       "type": ["object", "null"],
@@ -893,6 +947,7 @@
     },
     "ingressResource": {
       "type": ["object", "null"],
+      "description": "Ingress configuration. The name suffix and hostnames support Helm template expressions.",
       "additionalProperties": true,
       "properties": {
         "disabled": {
@@ -1343,6 +1398,12 @@
           "type": ["object", "null"],
           "additionalProperties": true,
           "properties": {
+            "volumeMounts": {
+              "$ref": "#/definitions/volumeMountListOrMap"
+            },
+            "extraVolumeMounts": {
+              "$ref": "#/definitions/freeFormArray"
+            },
             "env": {
               "$ref": "#/definitions/containerEnv"
             },
@@ -1393,6 +1454,9 @@
         "serviceAccountName": {
           "$ref": "#/definitions/stringValue"
         },
+        "enableServiceLinks": {
+          "type": "boolean"
+        },
         "automountServiceAccountToken": {
           "type": "boolean"
         },
@@ -1421,6 +1485,7 @@
           "$ref": "#/definitions/freeFormObject"
         },
         "tolerations": {
+          "description": "Templatable workload list. A non-empty list replaces generic.tolerations.",
           "$ref": "#/definitions/freeFormArray"
         },
         "securityContext": {
@@ -1445,10 +1510,13 @@
           "$ref": "#/definitions/workloadContainerListOrMap"
         },
         "volumes": {
-          "$ref": "#/definitions/typedVolumeList"
+          "anyOf": [
+            { "$ref": "#/definitions/typedVolumeList" },
+            { "$ref": "#/definitions/typedVolumeMap" }
+          ]
         },
         "extraVolumes": {
-          "$ref": "#/definitions/freeFormArray"
+          "$ref": "#/definitions/rawVolumeListOrMap"
         },
         "usePredefinedAffinity": {
           "type": "boolean"
@@ -1486,6 +1554,10 @@
           "type": ["object", "null"],
           "additionalProperties": true,
           "properties": {
+            "replicas": {
+              "type": "integer",
+              "minimum": 0
+            },
             "strategy": {
               "$ref": "#/definitions/freeFormObject"
             },
@@ -1588,6 +1660,10 @@
             "serviceName": {
               "$ref": "#/definitions/stringValue"
             },
+            "podManagementPolicy": {
+              "type": "string",
+              "enum": ["OrderedReady", "Parallel"]
+            },
             "minReadySeconds": {
               "type": "integer"
             },
@@ -1607,6 +1683,10 @@
           "type": ["object", "null"],
           "additionalProperties": true,
           "properties": {
+            "replicas": {
+              "type": "integer",
+              "minimum": 0
+            },
             "strategy": {
               "$ref": "#/definitions/freeFormObject"
             },
