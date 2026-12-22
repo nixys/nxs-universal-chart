@@ -17,6 +17,30 @@
     "global": {
       "$ref": "#/definitions/freeFormObject"
     },
+    "sharedEnvironment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "$ref": "#/definitions/containerEnv"
+        },
+        "envFrom": {
+          "$ref": "#/definitions/freeFormArray"
+        },
+        "envConfigmaps": {
+          "$ref": "#/definitions/freeFormArray"
+        },
+        "envSecrets": {
+          "$ref": "#/definitions/freeFormArray"
+        },
+        "envsFromConfigmap": {
+          "$ref": "#/definitions/freeFormObject"
+        },
+        "envsFromSecret": {
+          "$ref": "#/definitions/freeFormObject"
+        }
+      }
+    },
     "workloadMode": {
       "type": "string",
       "enum": ["auto", "deployment", "daemonset", "pod", "statefulset", "batch", "job", "cronjob", "hook", "none", "jobs", "jobs-only", "jobsonly"]
@@ -128,17 +152,17 @@
         "apiVersions": {
           "$ref": "#/definitions/apiVersionOverrideMap"
         },
-        "env": {
-          "$ref": "#/definitions/containerEnv"
+        "volumes": {
+          "anyOf": [
+            { "$ref": "#/definitions/freeFormArray" },
+            { "$ref": "#/definitions/typedVolumeMap" }
+          ]
         },
-        "envFrom": {
-          "$ref": "#/definitions/freeFormArray"
+        "extraVolumes": {
+          "$ref": "#/definitions/rawVolumeListOrMap"
         },
-        "envConfigmaps": {
-          "$ref": "#/definitions/freeFormArray"
-        },
-        "envSecrets": {
-          "$ref": "#/definitions/freeFormArray"
+        "volumeMounts": {
+          "$ref": "#/definitions/volumeMountListOrMap"
         },
         "envsFromConfigmap": {
           "$ref": "#/definitions/freeFormObject"
@@ -587,6 +611,9 @@
           "$ref": "#/definitions/stringValue"
         },
         "terminationMessagePolicy": {
+          "$ref": "#/definitions/stringValue"
+        },
+        "restartPolicy": {
           "$ref": "#/definitions/stringValue"
         },
         "command": {
@@ -1419,6 +1446,13 @@
           "type": ["object", "null"],
           "additionalProperties": true,
           "properties": {
+            "inheritSharedEnvironment": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": ["containers", "initContainers"]
+              }
+            },
             "volumeMounts": {
               "$ref": "#/definitions/volumeMountListOrMap"
             },

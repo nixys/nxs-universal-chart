@@ -489,7 +489,7 @@ env:
 {{- $ctx := .context -}}
 {{- $family := .general | default dict -}}
 {{- $container := .value -}}
-{{- $generic := $ctx.Values.generic | default dict -}}
+{{- $shared := $ctx.Values.sharedEnvironment | default dict -}}
 {{- $local := dict "context" $ctx "value" $container -}}
 {{- if not .init -}}
   {{- $_ := set $local "general" $family -}}
@@ -498,7 +498,7 @@ env:
 {{- $envFrom := include "helpers.workloads.envsFrom" $local | trim -}}
 {{- $result := dict "env" $env "envFrom" $envFrom "configMaps" (dict) "secrets" (dict) -}}
 {{- $sharedEnv := list -}}
-{{- if or $generic.env $generic.envsFromConfigmap $generic.envsFromSecret -}}
+{{- if or $shared.env $shared.envsFromConfigmap $shared.envsFromSecret -}}
   {{- $shadowed := dict -}}
   {{- range (fromYaml $env).env -}}
     {{- if and (kindIs "map" .) (hasKey . "name") -}}
@@ -507,15 +507,15 @@ env:
   {{- end -}}
   {{- $candidates := list -}}
   {{- range $source := list
-      (dict "values" $generic.envsFromConfigmap "helper" "helpers.configmaps.includeEnv" "kind" "configMaps")
-      (dict "values" $generic.envsFromSecret "helper" "helpers.secrets.includeEnv" "kind" "secrets") -}}
+      (dict "values" $shared.envsFromConfigmap "helper" "helpers.configmaps.includeEnv" "kind" "configMaps")
+      (dict "values" $shared.envsFromSecret "helper" "helpers.secrets.includeEnv" "kind" "secrets") -}}
     {{- range $resource, $keys := $source.values -}}
       {{- range (include $source.helper (dict "value" (dict $resource $keys) "context" $ctx) | fromYamlArray) -}}
         {{- $candidates = append $candidates (dict "entry" . "kind" $source.kind "resource" $resource) -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
-  {{- $defaults := $generic.env -}}
+  {{- $defaults := $shared.env -}}
   {{- if kindIs "map" $defaults -}}
     {{- $defaults = deepCopy $defaults -}}
     {{- range $scope := list ($local.general | default dict) $container -}}
@@ -537,7 +537,7 @@ env:
     {{- end -}}
     {{- if not (hasKey $shadowed $name) -}}
       {{- if and $name (hasKey $seen $name) -}}
-        {{- fail (printf "generic environment: duplicate variable name %q" $name) -}}
+        {{- fail (printf "sharedEnvironment: duplicate variable name %q" $name) -}}
       {{- end -}}
       {{- $_ := set $seen $name true -}}
       {{- $sharedEnv = append $sharedEnv $candidate.entry -}}
@@ -553,8 +553,8 @@ env:
 {{- $sharedFrom := dict -}}
 {{- range $field := list "envConfigmaps" "envSecrets" "envFrom" -}}
   {{- $familyList := get $family $field -}}
-  {{- if and (get $generic $field) (or (not (hasKey $family $field)) (and $.init $familyList)) -}}
-    {{- $_ := set $sharedFrom $field (get $generic $field) -}}
+  {{- if and (get $shared $field) (or (not (hasKey $family $field)) (and $.init $familyList)) -}}
+    {{- $_ := set $sharedFrom $field (get $shared $field) -}}
   {{- end -}}
 {{- end -}}
 {{- range $field, $kind := dict "envConfigmaps" "configMaps" "envSecrets" "secrets" -}}
@@ -575,18 +575,18 @@ env:
 {{- end -}}
 
 {{- define "helpers.workloads.renderEnvironment" -}}
-{{- $generic := .context.Values.generic | default dict -}}
-{{- if or $generic.env $generic.envsFromConfigmap $generic.envsFromSecret $generic.envConfigmaps $generic.envSecrets $generic.envFrom -}}
+{{- $field := ternary "initContainers" "containers" (default false .init) -}}
+{{- if and .context.Values.sharedEnvironment (has $field (.general.inheritSharedEnvironment | default list)) -}}
 {{- $environment := include "helpers.workloads.environment" . | fromYaml -}}
-{{ $environment.env }}
-{{ $environment.envFrom }}
+{{ $environment.env | nindent 2 }}
+{{ $environment.envFrom | nindent 2 }}
 {{- else -}}
 {{- $local := dict "context" .context "value" .value -}}
 {{- if not .init -}}
   {{- $_ := set $local "general" (.general | default dict) -}}
 {{- end -}}
-{{ include "helpers.workloads.envs" $local }}
-{{ include "helpers.workloads.envsFrom" $local | trim }}
+{{ include "helpers.workloads.envs" $local | nindent 2 }}
+{{ include "helpers.workloads.envsFrom" $local | nindent 2 }}
 {{- end -}}
 {{- end -}}
 
@@ -621,8 +621,8 @@ Resolve container image reference: `<image>:<tag>` with both parts coerced to st
 {{- printf "%s:%s" (include "helpers.tostring" (dict "value" $image)) (include "helpers.tostring" (dict "value" $imageTag)) -}}
 {{- end -}}
 
-{{- define "helpers.workloads.terminationMessage" -}}
-{{- range $field := list "terminationMessagePath" "terminationMessagePolicy" }}
+{{- define "helpers.workloads.containerPolicies" -}}
+{{- range $field := list "restartPolicy" "terminationMessagePath" "terminationMessagePolicy" }}
   {{- with (get $.container $field) }}
     {{- with (include "helpers.tplvalues.render" (dict "value" . "context" $.context)) }}
 {{ $field }}: {{ . | quote }}
@@ -688,9 +688,9 @@ Returns "true" when an enabled entry in .Values.hpas targets the given workload
 {{- $value := .value | default dict -}}
 {{- $referencedConfigMaps := dict -}}
 {{- $referencedSecrets := dict -}}
-{{- $generic := $ctx.Values.generic | default dict -}}
-{{- if or $generic.envsFromConfigmap $generic.envsFromSecret $generic.envConfigmaps $generic.envSecrets -}}
-  {{- range $field := list "containers" "initContainers" -}}
+{{- $shared := $ctx.Values.sharedEnvironment | default dict -}}
+{{- if or $shared.envsFromConfigmap $shared.envsFromSecret $shared.envConfigmaps $shared.envSecrets -}}
+  {{- range $field := $general.inheritSharedEnvironment -}}
     {{- range (include "helpers.workloads.containerEntries" (dict "value" (get $value $field)) | fromYamlArray) -}}
       {{- $environment := include "helpers.workloads.environment" (dict "context" $ctx "general" $general "value" . "init" (eq $field "initContainers")) | fromYaml -}}
       {{- $_ := merge $referencedConfigMaps $environment.configMaps -}}
@@ -1238,7 +1238,7 @@ initContainers:
   {{- if get $container "tty" }}
   tty: {{ get $container "tty" }}
   {{- end }}
-  {{- with (include "helpers.workloads.terminationMessage" (dict "container" $container "context" $)) }}
+  {{- with (include "helpers.workloads.containerPolicies" (dict "container" $container "context" $)) }}
   {{- . | trim | nindent 2 }}
   {{- end }}
   {{- include "helpers.securityContext" (dict "securityContext" (get $container "securityContext") "genericSecurityContext" $.Values.generic.containerSecurityContext "context" $) | nindent 2 }}
@@ -1256,7 +1256,7 @@ initContainers:
   command: {{- include "helpers.tplvalues.render" (dict "value" (get $container "command") "context" $) | nindent 2 }}
     {{- end }}
   {{- end }}
-{{ include "helpers.workloads.renderEnvironment" (dict "value" $container "general" $general "context" $ "init" true) | nindent 2 }}
+{{ include "helpers.workloads.renderEnvironment" (dict "value" $container "general" $general "context" $ "init" true) }}
   {{- with (get $container "ports") }}
   ports: {{- include "helpers.tplvalues.render" (dict "value" . "context" $) | nindent 2 }}
   {{- end }}
@@ -1307,7 +1307,7 @@ containers:
   {{- if get $container "tty" }}
   tty: {{ get $container "tty" }}
   {{- end }}
-  {{- with (include "helpers.workloads.terminationMessage" (dict "container" $container "context" $)) }}
+  {{- with (include "helpers.workloads.containerPolicies" (dict "container" $container "context" $)) }}
   {{- . | trim | nindent 2 }}
   {{- end }}
   {{- include "helpers.securityContext" (dict "securityContext" (get $container "securityContext") "genericSecurityContext" $.Values.generic.containerSecurityContext "context" $) | nindent 2 }}
@@ -1325,7 +1325,7 @@ containers:
   command: {{- include "helpers.tplvalues.render" (dict "value" (get $container "command") "context" $) | nindent 2 }}
     {{- end }}
   {{- end }}
-{{ include "helpers.workloads.renderEnvironment" (dict "value" $container "general" $general "context" $) | nindent 2 }}
+{{ include "helpers.workloads.renderEnvironment" (dict "value" $container "general" $general "context" $) }}
   {{- with (get $container "ports") }}
   ports: {{- include "helpers.tplvalues.render" (dict "value" . "context" $) | nindent 2 }}
   {{- end }}

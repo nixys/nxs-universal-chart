@@ -10,6 +10,10 @@ kubeVersion: ""
 # -- Restrict rendered workload controllers: `auto`, `deployment`, `daemonset`, `pod`, `statefulset`, `batch`, `job`, `cronjob`, `hook`, or `none`.
 workloadMode: auto
 
+# -- Environment defaults for explicitly selected container groups only.
+# Example: deploymentsGeneral.inheritSharedEnvironment: [containers]
+sharedEnvironment: {}
+
 # -- Shared GitOps metadata and controller-specific annotations/labels.
 gitops:
   # -- Labels applied to all rendered resources.
@@ -81,20 +85,13 @@ generic:
   # -- Optional API version overrides used by capability helpers.
   apiVersions: {}
   # -- Additional arbitrary keys under `generic` are available to `tpl` rendering as `.Values.generic.*`.
-  # Optional environment defaults for main and init containers:
-  # env: {APP_MODE: "prod"}
-  # envsFromConfigmap: {settings: [REGION]}
-  # envsFromSecret: {credentials: [TOKEN]}
-  # envConfigmaps: [shared-settings]
-  # envSecrets: [shared-credentials]
-  # envFrom: [{configMapRef: {name: external-settings, optional: true}}]
-  # -- Shared typed volumes appended to all workload specs.
-  volumes: []
-  # -- Shared raw volumes appended to all workload specs.
-  extraVolumes: []
-  # -- Shared volume mounts appended to all containers.
-  volumeMounts: []
-  # -- Deprecated alias for `volumeMounts`.
+  # -- Shared typed volumes as a list or a map keyed by volume name.
+  # volumes: []
+  # -- Shared raw volumes as a list or a map keyed by volume name.
+  # extraVolumes: []
+  # -- Shared container mounts as a list or a map keyed by mount path.
+  # volumeMounts: []
+  # -- Deprecated list-only alias for `volumeMounts`.
   extraVolumeMounts: []
   # -- Shared imagePullSecrets appended to all workload specs.
   extraImagePullSecrets: []

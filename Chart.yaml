@@ -25,9 +25,15 @@ annotations:
       url: https://github.com/nixys/nxs-universal-chart
   artifacthub.io/changes: |
     - kind: added
-      description: "Container env supports maps keyed by variable name, including in init containers and workload-family defaults."
+      description: "Configure enableServiceLinks, container restart policies and termination messages."
+    - kind: added
+      description: "Merge volumes, extraVolumes and volumeMounts across values files using maps."
     - kind: fixed
-      description: "Services preserve configured externalIPs when the type is omitted."
+      description: "Restore StatefulSet podManagementPolicy, family replica defaults and templated tolerations."
+    - kind: fixed
+      description: "Render wildcard Ingress hosts and resolve templated Ingress names before deriving TLS Secret names."
+    - kind: fixed
+      description: "Emit a single Pod restartPolicy in Jobs, CronJobs and hook Jobs."
   artifacthub.io/recommendations: |
     - url: https://nixys.io
     - url: https://github.com/nixys/nxs-universal-chart

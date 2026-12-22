@@ -22,3 +22,6 @@ values.yaml.example
 .codex
 AGENTS.md
 .github/
+.claude/
+.agents/
+.aws/

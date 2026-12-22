@@ -9,7 +9,7 @@ tests:
   - it: shares all six fields, resolves overrides in order, and tracks effective references
     template: templates/workloads/deployment.yml
     set:
-      generic:
+      sharedEnvironment:
         env: {MODE: shared, DROP: legacy, EMPTY: ''}
         envsFromConfigmap:
           selected: [REGION, {SELECTED_MODE: default-mode}]
@@ -22,6 +22,7 @@ tests:
           - configMapRef: {name: '{{ .Release.Name }}-native', optional: true}
           - configMapRef: {name: optional-off, optional: false}
       deploymentsGeneral:
+        inheritSharedEnvironment: [containers, initContainers]
         env: {MODE: family, FAMILY: family, SELECTED_MODE: family}
       deployments.api:
         containers:
@@ -115,12 +116,13 @@ tests:
   - it: keeps whole-source overrides independent for hooks and preserves list order
     template: templates/misc/helm-hooks.yml
     set:
-      generic:
+      sharedEnvironment:
         env: [{name: SECOND, value: two}, {name: FIRST, value: one}]
         envConfigmaps: [shared-config]
         envSecrets: [disabled-secret]
         envFrom: [{configMapRef: {name: disabled-native}}]
       hooksGeneral:
+        inheritSharedEnvironment: [containers, initContainers]
         envConfigmaps: [family-config]
         envSecrets: []
         envFrom: []
@@ -149,8 +151,9 @@ tests:
     template: templates/workloads/deployment.yml
     set:
       generic.autoRolloutChecksums: false
-      generic.envsFromConfigmap.settings: [{REGION: app-region}]
+      sharedEnvironment.envsFromConfigmap.settings: [{REGION: app-region}]
       configMaps.settings: {data: {app-region: eu}}
+      deploymentsGeneral.inheritSharedEnvironment: [containers]
       deployments.api.containers.app: {}
     asserts:
       - equal:
@@ -167,23 +170,98 @@ tests:
   - it: rejects duplicate names that survive shared resolution
     template: templates/workloads/deployment.yml
     set:
-      generic.env: {TOKEN: example}
-      generic.envsFromSecret.credentials: [TOKEN]
+      sharedEnvironment.env: {TOKEN: example}
+      sharedEnvironment.envsFromSecret.credentials: [TOKEN]
+      deploymentsGeneral.inheritSharedEnvironment: [containers]
       deployments.api.containers.app: {}
     asserts:
       - failedTemplate:
-          errorMessage: 'generic environment: duplicate variable name "TOKEN"'
+          errorMessage: 'sharedEnvironment: duplicate variable name "TOKEN"'
 
-  - it: rejects map syntax for whole-source generic fields
+  - it: rejects map syntax for whole-source shared fields
     template: templates/workloads/deployment.yml
     set:
-      generic.envFrom: {a: b}
-      generic.envConfigmaps: {a: b}
-      generic.envSecrets: {a: b}
+      sharedEnvironment.envFrom: {a: b}
+      sharedEnvironment.envConfigmaps: {a: b}
+      sharedEnvironment.envSecrets: {a: b}
     asserts:
       - failedTemplate:
-          errorPattern: "generic/envFrom"
+          errorPattern: "sharedEnvironment/envFrom"
       - failedTemplate:
-          errorPattern: "generic/envConfigmaps"
+          errorPattern: "sharedEnvironment/envConfigmaps"
       - failedTemplate:
-          errorPattern: "generic/envSecrets"
+          errorPattern: "sharedEnvironment/envSecrets"
+
+  - it: ignores legacy generic keys and excludes init containers from a main-only opt-in
+    template: templates/workloads/deployment.yml
+    set:
+      generic.env: legacy-template-input
+      generic.envSecrets: [legacy]
+      sharedEnvironment.envSecrets: [credentials]
+      deploymentsGeneral.inheritSharedEnvironment: [containers]
+      deployments.api.containers.app: {}
+      deployments.api.initContainers.setup.env: {LOCAL: local}
+      secrets.credentials.data: {key: value}
+      secrets.legacy.data: {key: value}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom
+          value: [{secretRef: {name: shared-credentials}}]
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - notExists:
+          path: spec.template.spec.initContainers[0].envFrom
+      - equal:
+          path: spec.template.spec.initContainers[0].env
+          value: [{name: LOCAL, value: local}]
+      - exists:
+          path: spec.template.metadata.annotations["checksum/secret-credentials"]
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/secret-legacy"]
+
+  - it: does not inject shared credentials or checksums into hooks by default
+    template: templates/misc/helm-hooks.yml
+    set:
+      deploymentsGeneral.inheritSharedEnvironment: [containers, initContainers]
+      sharedEnvironment.envSecrets: [credentials]
+      sharedEnvironment.envsFromSecret.credentials: [TOKEN]
+      secrets.credentials.data: {TOKEN: example}
+      hooks.migrate.containers.app: {}
+      hooks.migrate.initContainers.setup: {}
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - notExists:
+          path: spec.template.spec.initContainers[0].envFrom
+      - notExists:
+          path: spec.template.spec.initContainers[0].env
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/secret-credentials"]
+
+  - it: supports independent init-only inheritance and excludes unused references
+    template: templates/workloads/deployment.yml
+    set:
+      sharedEnvironment.envsFromSecret.credentials: [TOKEN]
+      sharedEnvironment.env: {REGION: east}
+      deploymentsGeneral.inheritSharedEnvironment: [initContainers]
+      deployments.api.containers.app: {}
+      deployments.api.initContainers.setup.env: {TOKEN: local}
+      secrets.credentials.data: {TOKEN: example}
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - equal:
+          path: spec.template.spec.initContainers[0].env
+          value: [{name: REGION, value: east}, {name: TOKEN, value: local}]
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/secret-credentials"]
+
+  - it: rejects invalid container groups
+    template: templates/workloads/deployment.yml
+    set:
+      deploymentsGeneral.inheritSharedEnvironment: [all]
+    asserts:
+      - failedTemplate:
+          errorPattern: "inheritSharedEnvironment"

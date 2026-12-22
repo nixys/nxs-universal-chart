@@ -203,16 +203,10 @@ Schema matching note:
 | `generic.helmVersion` | `generic.helmVersion: "v3.17.1"` | `""` | Optional Helm version override for capability checks. |
 | `generic.kubeVersion` | `generic.kubeVersion: "1.31.0"` | `""` | Optional Kubernetes version override for capability checks. |
 | `generic.apiVersions` | `generic.apiVersions.networking.k8s.io/v1/Ingress: true` | `{}` | Extra API-version availability overrides. |
-| `generic.env` | `generic.env: {APP_MODE: "prod"}` | unset | Shared variables as a map or native `env` list. |
-| `generic.envsFromConfigmap` | `generic.envsFromConfigmap.settings: [REGION]` | unset | Shared selected ConfigMap keys. |
-| `generic.envsFromSecret` | `generic.envsFromSecret.credentials: [TOKEN]` | unset | Shared selected Secret keys. |
-| `generic.envConfigmaps` | `generic.envConfigmaps: [settings]` | unset | Shared whole ConfigMap imports by chart name. |
-| `generic.envSecrets` | `generic.envSecrets: [credentials]` | unset | Shared whole Secret imports by chart name. |
-| `generic.envFrom` | `generic.envFrom: [{configMapRef: {name: external-settings}}]` | unset | Shared native `envFrom` list. |
-| `generic.volumes` | `generic.volumes: [{name: shared, type: configMap}]` | `[]` | Typed volumes appended to all workloads. |
-| `generic.extraVolumes` | `generic.extraVolumes: [{name: cache, emptyDir: {}}]` | `[]` | Raw volume specs appended to all workloads. |
-| `generic.volumeMounts` | `generic.volumeMounts: [{name: shared, mountPath: /etc/shared}]` | `[]` | Volume mounts appended to all containers. |
-| `generic.extraVolumeMounts` | `generic.extraVolumeMounts: [{name: old, mountPath: /old}]` | `[]` | Deprecated alias for `generic.volumeMounts`. |
+| `generic.volumes` | `generic.volumes: {shared: {type: configMap}}` | unset | Shared typed volumes, as a list or a map keyed by volume name. |
+| `generic.extraVolumes` | `generic.extraVolumes: {cache: {emptyDir: {}}}` | unset | Shared native volumes, as a list or a map keyed by volume name. |
+| `generic.volumeMounts` | `generic.volumeMounts: {/etc/shared: {name: shared}}` | unset | Shared mounts, as a list or a map keyed by mount path. |
+| `generic.extraVolumeMounts` | `generic.extraVolumeMounts: [{name: old, mountPath: /old}]` | `[]` | Deprecated list-only alias for `generic.volumeMounts`. |
 | `generic.extraImagePullSecrets` | `generic.extraImagePullSecrets: [{name: regcred}]` | `[]` | Extra pull secrets appended to workload pod specs. |
 | `generic.resources` | `generic.resources.requests.cpu: 100m` | `{}` | Last-resort container resources fallback. Applied when neither the container nor its workload `*General` sets `resources`. Allowed keys: `requests`, `limits`, `claims`. |
 | `generic.tolerations` | `generic.tolerations: [{key: dedicated, operator: Exists}]` | `[]` | Shared pod tolerations used when the workload list is omitted or empty. The selected list supports Helm expressions evaluated in the root chart context. |
@@ -312,7 +306,9 @@ These fields apply to each entry in `containers` and `initContainers`.
 | `name` | `name: api` | deterministic fallback | Explicit container name. |
 | `image` / `imageTag` | `image: nginx`, `imageTag: "1.27.5"` | `defaultImage` / `defaultImageTag` | Image and tag for container. `imageTag` also accepts numeric values, which are rendered as strings. |
 | `imagePullPolicy` | `imagePullPolicy: IfNotPresent` | `defaultImagePullPolicy` | Pull policy override for container. |
-| `restartPolicy` | `restartPolicy: Always` | `n/a` | Container-level restart policy (for example, `Always` on an `initContainers` entry for a native sidecar container). |
+| `terminationMessagePath` | `terminationMessagePath: /tmp/termination-log` | `/dev/termination-log` (Kubernetes) | Path inside the container where the application writes its termination message. |
+| `terminationMessagePolicy` | `terminationMessagePolicy: FallbackToLogsOnError` | `File` (Kubernetes) | `File` reads the message from the file. `FallbackToLogsOnError` uses the end of the container log if the file is empty and the container exits with an error. |
+| `restartPolicy` | `restartPolicy: Always` | `n/a` | Container-level restart policy (for example, `Always` on an `initContainers` entry for a native sidecar container). Check cluster support separately for init and main containers. |
 | `command` / `args` | `command: ["sh","-c"]`, `args: ["sleep 3600"]` | `n/a` | Command and args (also overridden by diagnostic mode). |
 | `env` | `env: {APP_MODE: "prod"}` | `n/a` | Map keyed by variable name, or a native Kubernetes `env` list. |
 | `envFrom` | `envFrom: [{configMapRef: {name: app-settings}}]` | `n/a` | Native Kubernetes `envFrom` list. |
@@ -333,24 +329,63 @@ In the map form, a value is a string, an object with only `valueFrom`, for examp
 
 ### Shared Container Environment
 
-Use `generic` for release-wide defaults. Main containers also use their workload family's `*General` settings, while init containers use their own settings and the shared defaults. Shared Secret references are therefore visible to init containers. Use container settings for values that only specific containers should receive. The top-level `envs` and `secretEnvs` create resources; these six `generic` fields only inject variables or reference existing resources.
+Define reusable variables and imports under the top-level `sharedEnvironment` object. Each workload family must opt in with `*General.inheritSharedEnvironment`. An omitted or empty list disables inheritance. Use `[containers]`, `[initContainers]` or both. Hooks require their own `hooksGeneral` setting. Existing custom keys under `generic` remain available to templates and do not inject variables.
 
-For `env` maps, a container key takes precedence over a family key, which takes precedence over a shared key. Set a map key to `null` to remove the inherited key. A variable emitted by a family or container also suppresses a shared variable with the same rendered name, including aliases from selected keys. Duplicate names among the remaining shared entries are rejected. Shared variables are emitted ahead of existing entries, in the order selected ConfigMap keys, selected Secret keys, then `env`.
+```yaml
+sharedEnvironment:
+  env:
+    REGION: east
+    MODE: production
+  envConfigmaps: [common-settings]
+deploymentsGeneral:
+  inheritSharedEnvironment: [containers]
+  env:
+    REGION: west
+jobsGeneral:
+  inheritSharedEnvironment: [containers, initContainers]
+  envConfigmaps: []
+```
 
-Each of `envConfigmaps`, `envSecrets`, and `envFrom` is handled independently. A non-empty family list replaces the matching shared list for main containers. An explicit family `[]` disables that shared list for both main and init containers; container-level sources still apply. Inherited shared imports come first, in the order `envConfigmaps`, `envSecrets`, then `envFrom`. Kubernetes still gives explicit `env` entries precedence over imported keys.
+Here, main Deployment containers receive the ConfigMap and use `REGION=west`. Both Job container groups use `REGION=east` and skip the ConfigMap. All other families keep their own settings.
+
+Every container in a selected group receives the shared defaults, including sidecars. Keep credentials at container scope unless every recipient needs them. This applies to Secret references in native `env` and `envFrom` entries as well as the shorthand fields.
+
+| Field under `sharedEnvironment` | Behavior |
+|---|---|
+| `env` | Variable map or Kubernetes list. For maps, container keys override family keys, which override shared keys. Set a key to `null` to remove an inherited map entry. |
+| `envsFromConfigmap`, `envsFromSecret` | Selected keys by resource name. A local variable with the same rendered name suppresses a shared entry. |
+| `envConfigmaps`, `envSecrets`, `envFrom` | Whole ConfigMap imports, whole Secret imports and native imports, respectively. Each accepts a list. |
+
+Main containers use family defaults and container settings. Init containers use their own settings alongside any shared defaults. For each whole-source field, an explicit family `[]` suppresses shared imports for both groups. A non-empty family list replaces shared imports for main containers only. Container imports still apply.
+
+Shared variables precede local entries in the order selected ConfigMap keys, selected Secret keys, then `env`. Duplicate names among surviving shared entries fail rendering. Automatic rollout checksums track chart-managed resources referenced by effective shorthand entries. Native references retain their existing checksum behavior.
+
+### Volume and Mount Maps
+
+Use maps when multiple values files need to contribute volumes and mounts at the same path:
 
 ```yaml
 generic:
-  envFrom:
-    - configMapRef:
-        name: '{{ .Release.Name }}-optional-settings'
-        optional: true
-  envConfigmaps: [common-settings]
-hooksGeneral:
-  envFrom: [] # Hooks still inherit generic.envConfigmaps.
+  volumes:
+    settings: {type: configMap}
+  extraVolumes:
+    cache: {emptyDir: {}}
+  volumeMounts:
+    /etc/settings: {name: settings, readOnly: true}
+    /var/cache/app: {name: cache}
+
+deploymentsGeneral:
+  volumeMounts:
+    /var/cache/app: null
 ```
 
-Automatic rollout checksums include chart-managed resources referenced by shared shorthand entries that survive in at least one container of the workload. Native `env` and `envFrom` references keep their existing checksum behavior.
+The keys are literal volume names or mount paths. Omit `name` in a volume map entry and `mountPath` in a mount map entry, or set it to the same value as the key. Mount entries still require `name` to identify the volume.
+
+For volumes, an individual workload takes precedence over its `*General` settings, then `generic`. Typed `volumes` and native `extraVolumes` share the same map keys; a scope cannot define the same key in both. For mounts, a main or init container takes precedence over `*General`, then `generic`. An override replaces the entire entry, `null` removes an inherited map entry, and an empty map leaves inherited entries intact. Removing a volume does not remove its mounts.
+
+Helm merges maps from different values files recursively at the same path. This differs from whole-entry replacement across chart scopes. If a later file changes the native source type at the same values path, remove the old source field with `null`. Use maps at that path in every file that needs to contribute entries: Helm replaces one list with another and replaces a list with a map or vice versa.
+
+Lists still work at their existing scopes, including `extraVolumeMounts`. Retained map entries appear after list entries, sorted by key. A map entry and a rendered list item cannot share a volume name or mount path. Map overrides and `null` never modify list items. Automatic rollout checksums track retained typed map volumes under the same rules as typed lists.
 
 ### Workload-Specific Fields
 
@@ -718,9 +753,9 @@ These reusable definitions are referenced across multiple value blocks and match
 | Definition | Used By | Fields |
 |---|---|---|
 | `resourceGitopsConfig` | `gitops` in most resources (`services`, `ingresses`, workload entries, storage, RBAC, observability) | `commonLabels`, `commonAnnotations`, `argo.enabled`, `argo.syncWave`, `argo.syncOptions`, `argo.compareOptions`, `flux.enabled`, `flux.labels`, `flux.annotations` |
-| `baseWorkload` | `deployments.<name>`, `daemonSets.<name>`, `pods.<name>`, `statefulSets.<name>`, `jobs.<name>`, `cronJobs.<name>`, `hooks.<name>` | `disabled`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `extraSelectorLabels`, `gitops`, `serviceAccountName`, `automountServiceAccountToken`, `hostAliases`, `affinity`, `topologySpreadConstraints`, `priorityClassName`, `dnsPolicy`, `dnsConfig`, `restartPolicy`, `nodeSelector`, `tolerations`, `securityContext`, `imagePullSecrets`, `extraImagePullSecrets`, `terminationGracePeriodSeconds`, `resources`, `initContainers`, `containers`, `volumes`, `extraVolumes`, `usePredefinedAffinity` |
-| `baseWorkloadGeneral` | `deploymentsGeneral`, `daemonSetsGeneral`, `podsGeneral`, `statefulSetsGeneral`, `jobsGeneral`, `cronJobsGeneral`, `hooksGeneral` | Same fields as `baseWorkload`, plus default container environment fields `env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, and `envsFromSecret`. The `resources` field on a `*General` object sets the default container resources for all workloads in that family, overriding `generic.resources` but overridden by container-level `resources`. |
-| `workloadContainer` | each item in `containers` and `initContainers` | `name`, `image`, `imageTag`, `imagePullPolicy`, `command`, `args`, `env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, `envsFromSecret`, `ports`, `lifecycle`, `startupProbe`, `livenessProbe`, `readinessProbe`, `resources`, `securityContext`, `volumeMounts`, `extraVolumeMounts`, `stdin`, `tty`, `terminationMessagePath`, `terminationMessagePolicy` |
+| `baseWorkload` | `deployments.<name>`, `daemonSets.<name>`, `pods.<name>`, `statefulSets.<name>`, `jobs.<name>`, `cronJobs.<name>`, `hooks.<name>` | `disabled`, `labels`, `annotations`, `podLabels`, `podAnnotations`, `extraSelectorLabels`, `gitops`, `serviceAccountName`, `automountServiceAccountToken`, `enableServiceLinks`, `hostAliases`, `affinity`, `topologySpreadConstraints`, `priorityClassName`, `dnsPolicy`, `dnsConfig`, `restartPolicy`, `nodeSelector`, `tolerations`, `securityContext`, `imagePullSecrets`, `extraImagePullSecrets`, `terminationGracePeriodSeconds`, `resources`, `initContainers`, `containers`, `volumes`, `extraVolumes`, `usePredefinedAffinity` |
+| `baseWorkloadGeneral` | `deploymentsGeneral`, `daemonSetsGeneral`, `podsGeneral`, `statefulSetsGeneral`, `jobsGeneral`, `cronJobsGeneral`, `hooksGeneral` | Same fields as `baseWorkload`, plus `inheritSharedEnvironment`, container mounts (`volumeMounts`, list-only `extraVolumeMounts`) and environment defaults (`env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, `envsFromSecret`). The `resources` field on a `*General` object sets the default container resources for all workloads in that family, overriding `generic.resources` but overridden by container-level `resources`. |
+| `workloadContainer` | each item in `containers` and `initContainers` | `name`, `image`, `imageTag`, `imagePullPolicy`, `restartPolicy`, `terminationMessagePath`, `terminationMessagePolicy`, `command`, `args`, `env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, `envsFromSecret`, `ports`, `lifecycle`, `startupProbe`, `livenessProbe`, `readinessProbe`, `resources`, `securityContext`, `volumeMounts`, `extraVolumeMounts`, `stdin`, `tty` |
 | `workloadContainerListOrMap` | `containers`, `initContainers` | `array` of `workloadContainer` or `map` of `<containerKey> -> workloadContainer`. |
 | `typedVolume` / `typedVolumeList` | Family and workload `volumes` lists | `name`, `type`, `originalName`, `defaultMode`, `items`, `sources`, `sizeLimit`, `medium`. `generic.volumes` keeps its free-form array schema for compatibility. |
 | `typedVolumeMap` | `generic`, family, and workload `volumes` maps | Keyed by volume name. Each entry is `null` or a `typedVolume` with `type` set to `configMap`, `secret`, `pvc`, `emptyDir`, or `projected`. |

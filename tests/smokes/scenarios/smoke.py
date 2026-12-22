@@ -108,7 +108,18 @@ def check_rendering_contract(context: SmokeContext) -> None:
     )
 
     documents = render.load_documents(output_path)
-    render.assert_doc_count(documents, 4)
+    render.assert_doc_count(documents, 7)
+
+    # A YAML decoder may silently discard duplicate keys.
+    for kind, name, policy in (
+        ("Job", "platform-migrate", "OnFailure"),
+        ("CronJob", "platform-cleanup", "Never"),
+        ("Job", "platform-prepare", "Never"),
+    ):
+        raw = rendered_document_text(output_path, kind=kind, name=name)
+        policies = [line.strip() for line in raw.splitlines() if line.lstrip().startswith("restartPolicy:")]
+        if policies != [f"restartPolicy: {policy}"]:
+            raise system.TestFailure(f"{kind}/{name} expected one restartPolicy of {policy}, got {policies}")
 
     deployment = render.select_document(documents, kind="Deployment", name="platform-api")
     render.assert_path(deployment, "metadata.labels[app.kubernetes.io/name]", "platform")

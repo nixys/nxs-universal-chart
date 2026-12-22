@@ -45,6 +45,11 @@ generic:
       effect: NoSchedule
   clusterDomain: cluster.local
   sharedTag: "1.27.5"
+  tolerations:
+    - key: dedicated
+      operator: Equal
+      value: '{{ .Values.generic.environment }}'
+      effect: NoSchedule
   enableServiceLinks: false
   automountServiceAccountToken: false
   storageClass: standard
