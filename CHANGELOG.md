@@ -2,14 +2,11 @@
 
 ## [Unreleased]
 
-### Added
-
-* Share environment variables and imports through `sharedEnvironment`. Each workload family opts in separately for main and init containers with `inheritSharedEnvironment`. Existing `generic` keys remain untouched. Adapted from [#153](https://github.com/nixys/nxs-universal-chart/pull/153) by @rift0nix.
-
 ## [3.2.6] - December 22, 2026
 
 ### Added
 
+* Share environment variables and imports through `sharedEnvironment`. Each workload family opts in separately for main and init containers with `inheritSharedEnvironment`. Existing `generic` keys remain untouched. Adapted from [#153](https://github.com/nixys/nxs-universal-chart/pull/153) by @rift0nix.
 * Set `enableServiceLinks` on individual workloads, workload families or `generic`. Explicit `false` takes precedence over inherited defaults. ([#146](https://github.com/nixys/nxs-universal-chart/pull/146), by @movergan)
 * Use maps keyed by volume name for `volumes` and `extraVolumes`, or by mount path for `volumeMounts`. Lists keep their order. ([#152](https://github.com/nixys/nxs-universal-chart/pull/152), by @rift0nix)
 * Configure `restartPolicy`, `terminationMessagePath` and `terminationMessagePolicy` on main and init containers. ([#154](https://github.com/nixys/nxs-universal-chart/pull/154), by @rift0nix) ([#156](https://github.com/nixys/nxs-universal-chart/pull/156), by @rift0nix)

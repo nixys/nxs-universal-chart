@@ -152,18 +152,6 @@
         "apiVersions": {
           "$ref": "#/definitions/apiVersionOverrideMap"
         },
-        "volumes": {
-          "anyOf": [
-            { "$ref": "#/definitions/freeFormArray" },
-            { "$ref": "#/definitions/typedVolumeMap" }
-          ]
-        },
-        "extraVolumes": {
-          "$ref": "#/definitions/rawVolumeListOrMap"
-        },
-        "volumeMounts": {
-          "$ref": "#/definitions/volumeMountListOrMap"
-        },
         "envsFromConfigmap": {
           "$ref": "#/definitions/freeFormObject"
         },
