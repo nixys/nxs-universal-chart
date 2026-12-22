@@ -143,6 +143,7 @@ Quick links to value tables:
 - [Workload Families (Top-Level Maps)](#workload-families-top-level-maps)
 - [Common Workload Entry Fields](#common-workload-entry-fields)
 - [Container Entry Fields](#container-entry-fields)
+- [Shared Container Environment](#shared-container-environment)
 - [Workload-Specific Fields](#workload-specific-fields)
 - [Workload General Fields](#workload-general-fields)
 - [Networking Resources](#networking-resources)
@@ -202,10 +203,16 @@ Schema matching note:
 | `generic.helmVersion` | `generic.helmVersion: "v3.17.1"` | `""` | Optional Helm version override for capability checks. |
 | `generic.kubeVersion` | `generic.kubeVersion: "1.31.0"` | `""` | Optional Kubernetes version override for capability checks. |
 | `generic.apiVersions` | `generic.apiVersions.networking.k8s.io/v1/Ingress: true` | `{}` | Extra API-version availability overrides. |
-| `generic.volumes` | `generic.volumes: {shared: {type: configMap}}` | unset | Shared typed volumes, as a list or a map keyed by volume name. |
-| `generic.extraVolumes` | `generic.extraVolumes: {cache: {emptyDir: {}}}` | unset | Shared native volumes, as a list or a map keyed by volume name. |
-| `generic.volumeMounts` | `generic.volumeMounts: {/etc/shared: {name: shared}}` | unset | Shared mounts, as a list or a map keyed by mount path. |
-| `generic.extraVolumeMounts` | `generic.extraVolumeMounts: [{name: old, mountPath: /old}]` | `[]` | Deprecated list-only alias for `generic.volumeMounts`. |
+| `generic.env` | `generic.env: {APP_MODE: "prod"}` | unset | Shared variables as a map or native `env` list. |
+| `generic.envsFromConfigmap` | `generic.envsFromConfigmap.settings: [REGION]` | unset | Shared selected ConfigMap keys. |
+| `generic.envsFromSecret` | `generic.envsFromSecret.credentials: [TOKEN]` | unset | Shared selected Secret keys. |
+| `generic.envConfigmaps` | `generic.envConfigmaps: [settings]` | unset | Shared whole ConfigMap imports by chart name. |
+| `generic.envSecrets` | `generic.envSecrets: [credentials]` | unset | Shared whole Secret imports by chart name. |
+| `generic.envFrom` | `generic.envFrom: [{configMapRef: {name: external-settings}}]` | unset | Shared native `envFrom` list. |
+| `generic.volumes` | `generic.volumes: [{name: shared, type: configMap}]` | `[]` | Typed volumes appended to all workloads. |
+| `generic.extraVolumes` | `generic.extraVolumes: [{name: cache, emptyDir: {}}]` | `[]` | Raw volume specs appended to all workloads. |
+| `generic.volumeMounts` | `generic.volumeMounts: [{name: shared, mountPath: /etc/shared}]` | `[]` | Volume mounts appended to all containers. |
+| `generic.extraVolumeMounts` | `generic.extraVolumeMounts: [{name: old, mountPath: /old}]` | `[]` | Deprecated alias for `generic.volumeMounts`. |
 | `generic.extraImagePullSecrets` | `generic.extraImagePullSecrets: [{name: regcred}]` | `[]` | Extra pull secrets appended to workload pod specs. |
 | `generic.resources` | `generic.resources.requests.cpu: 100m` | `{}` | Last-resort container resources fallback. Applied when neither the container nor its workload `*General` sets `resources`. Allowed keys: `requests`, `limits`, `claims`. |
 | `generic.tolerations` | `generic.tolerations: [{key: dedicated, operator: Exists}]` | `[]` | Shared pod tolerations used when the workload list is omitted or empty. The selected list supports Helm expressions evaluated in the root chart context. |
@@ -324,32 +331,26 @@ These fields apply to each entry in `containers` and `initContainers`.
 
 In the map form, a value is a string, an object with only `valueFrom`, for example `POD_NAME: {valueFrom: {fieldRef: {fieldPath: metadata.name}}}`, or `null` to drop a variable set in an earlier values file. Quote values such as `"false"` or `"123"` to keep them as strings. Templates are rendered in keys and values. Rendering fails if a key renders to an empty name or two keys render to the same name. Map entries are sorted by key in byte order before templates are rendered: uppercase letters come before lowercase ones, and keys starting with `{{` come last. Use the native list when order matters within one map, for example when a value uses `$(OTHER_VAR)` to reference an entry that sorts after it. Use the same form for a path in all values files: Helm replaces a list with a map, or a map with a list, instead of merging them.
 
-### Volume and Mount Maps
+### Shared Container Environment
 
-Use maps when multiple values files need to contribute volumes and mounts at the same path:
+Use `generic` for release-wide defaults. Main containers also use their workload family's `*General` settings, while init containers use their own settings and the shared defaults. Shared Secret references are therefore visible to init containers. Use container settings for values that only specific containers should receive. The top-level `envs` and `secretEnvs` create resources; these six `generic` fields only inject variables or reference existing resources.
+
+For `env` maps, a container key takes precedence over a family key, which takes precedence over a shared key. Set a map key to `null` to remove the inherited key. A variable emitted by a family or container also suppresses a shared variable with the same rendered name, including aliases from selected keys. Duplicate names among the remaining shared entries are rejected. Shared variables are emitted ahead of existing entries, in the order selected ConfigMap keys, selected Secret keys, then `env`.
+
+Each of `envConfigmaps`, `envSecrets`, and `envFrom` is handled independently. A non-empty family list replaces the matching shared list for main containers. An explicit family `[]` disables that shared list for both main and init containers; container-level sources still apply. Inherited shared imports come first, in the order `envConfigmaps`, `envSecrets`, then `envFrom`. Kubernetes still gives explicit `env` entries precedence over imported keys.
 
 ```yaml
 generic:
-  volumes:
-    settings: {type: configMap}
-  extraVolumes:
-    cache: {emptyDir: {}}
-  volumeMounts:
-    /etc/settings: {name: settings, readOnly: true}
-    /var/cache/app: {name: cache}
-
-deploymentsGeneral:
-  volumeMounts:
-    /var/cache/app: null
+  envFrom:
+    - configMapRef:
+        name: '{{ .Release.Name }}-optional-settings'
+        optional: true
+  envConfigmaps: [common-settings]
+hooksGeneral:
+  envFrom: [] # Hooks still inherit generic.envConfigmaps.
 ```
 
-The keys are literal volume names or mount paths. Omit `name` in a volume map entry and `mountPath` in a mount map entry, or set it to the same value as the key. Mount entries still require `name` to identify the volume.
-
-For volumes, an individual workload takes precedence over its `*General` settings, then `generic`. Typed `volumes` and native `extraVolumes` share the same map keys; a scope cannot define the same key in both. For mounts, a main or init container takes precedence over `*General`, then `generic`. An override replaces the entire entry, `null` removes an inherited map entry, and an empty map leaves inherited entries intact. Removing a volume does not remove its mounts.
-
-Helm merges maps from different values files recursively at the same path. This differs from whole-entry replacement across chart scopes. If a later file changes the native source type at the same values path, remove the old source field with `null`. Use maps at that path in every file that needs to contribute entries: Helm replaces one list with another and replaces a list with a map or vice versa.
-
-Lists still work at their existing scopes, including `extraVolumeMounts`. Retained map entries appear after list entries, sorted by key. A map entry and a rendered list item cannot share a volume name or mount path. Map overrides and `null` never modify list items. Automatic rollout checksums track retained typed map volumes under the same rules as typed lists.
+Automatic rollout checksums include chart-managed resources referenced by shared shorthand entries that survive in at least one container of the workload. Native `env` and `envFrom` references keep their existing checksum behavior.
 
 ### Workload-Specific Fields
 

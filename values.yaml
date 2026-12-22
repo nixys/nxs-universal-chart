@@ -81,13 +81,20 @@ generic:
   # -- Optional API version overrides used by capability helpers.
   apiVersions: {}
   # -- Additional arbitrary keys under `generic` are available to `tpl` rendering as `.Values.generic.*`.
-  # -- Shared typed volumes as a list or a map keyed by volume name.
-  # volumes: []
-  # -- Shared raw volumes as a list or a map keyed by volume name.
-  # extraVolumes: []
-  # -- Shared container mounts as a list or a map keyed by mount path.
-  # volumeMounts: []
-  # -- Deprecated list-only alias for `volumeMounts`.
+  # Optional environment defaults for main and init containers:
+  # env: {APP_MODE: "prod"}
+  # envsFromConfigmap: {settings: [REGION]}
+  # envsFromSecret: {credentials: [TOKEN]}
+  # envConfigmaps: [shared-settings]
+  # envSecrets: [shared-credentials]
+  # envFrom: [{configMapRef: {name: external-settings, optional: true}}]
+  # -- Shared typed volumes appended to all workload specs.
+  volumes: []
+  # -- Shared raw volumes appended to all workload specs.
+  extraVolumes: []
+  # -- Shared volume mounts appended to all containers.
+  volumeMounts: []
+  # -- Deprecated alias for `volumeMounts`.
   extraVolumeMounts: []
   # -- Shared imagePullSecrets appended to all workload specs.
   extraImagePullSecrets: []
