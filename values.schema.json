@@ -164,6 +164,24 @@
         "volumeMounts": {
           "$ref": "#/definitions/volumeMountListOrMap"
         },
+        "envsFromConfigmap": {
+          "$ref": "#/definitions/freeFormObject"
+        },
+        "envsFromSecret": {
+          "$ref": "#/definitions/freeFormObject"
+        },
+        "volumes": {
+          "anyOf": [
+            { "$ref": "#/definitions/freeFormArray" },
+            { "$ref": "#/definitions/typedVolumeMap" }
+          ]
+        },
+        "extraVolumes": {
+          "$ref": "#/definitions/rawVolumeListOrMap"
+        },
+        "volumeMounts": {
+          "$ref": "#/definitions/volumeMountListOrMap"
+        },
         "extraVolumeMounts": {
           "$ref": "#/definitions/freeFormArray"
         },
