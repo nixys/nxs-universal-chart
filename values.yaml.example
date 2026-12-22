@@ -40,6 +40,7 @@ generic:
   environment: production
   clusterDomain: cluster.local
   sharedTag: "1.27.5"
+  enableServiceLinks: false
   automountServiceAccountToken: false
   storageClass: standard
   topologySpreadConstraints:

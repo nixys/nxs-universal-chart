@@ -170,6 +170,9 @@
         "serviceAccountName": {
           "$ref": "#/definitions/stringValue"
         },
+        "enableServiceLinks": {
+          "type": "boolean"
+        },
         "automountServiceAccountToken": {
           "type": "boolean"
         },
@@ -1389,6 +1392,9 @@
         },
         "serviceAccountName": {
           "$ref": "#/definitions/stringValue"
+        },
+        "enableServiceLinks": {
+          "type": "boolean"
         },
         "automountServiceAccountToken": {
           "type": "boolean"

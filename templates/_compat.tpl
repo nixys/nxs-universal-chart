@@ -965,6 +965,13 @@ automountServiceAccountToken: {{ .automountServiceAccountToken }}
 {{- else if and $.Values.generic (hasKey $.Values.generic "automountServiceAccountToken") }}
 automountServiceAccountToken: {{ $.Values.generic.automountServiceAccountToken }}
 {{- end }}
+{{- if hasKey . "enableServiceLinks" }}
+enableServiceLinks: {{ .enableServiceLinks }}
+{{- else if hasKey $general "enableServiceLinks" }}
+enableServiceLinks: {{ $general.enableServiceLinks }}
+{{- else if hasKey ($.Values.generic | default dict) "enableServiceLinks" }}
+enableServiceLinks: {{ $.Values.generic.enableServiceLinks }}
+{{- end }}
 {{- if .hostAliases }}
 hostAliases: {{- include "helpers.tplvalues.render" (dict "value" .hostAliases "context" $) | nindent 2 }}
 {{- else if $.Values.generic.hostAliases }}
