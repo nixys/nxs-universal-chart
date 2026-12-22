@@ -81,19 +81,19 @@ generic:
   # -- Optional API version overrides used by capability helpers.
   apiVersions: {}
   # -- Additional arbitrary keys under `generic` are available to `tpl` rendering as `.Values.generic.*`.
-  # -- Shared typed volumes appended to all workload specs.
-  volumes: []
-  # -- Shared raw volumes appended to all workload specs.
-  extraVolumes: []
-  # -- Shared volume mounts appended to all containers.
-  volumeMounts: []
-  # -- Deprecated alias for `volumeMounts`.
+  # -- Shared typed volumes as a list or a map keyed by volume name.
+  # volumes: []
+  # -- Shared raw volumes as a list or a map keyed by volume name.
+  # extraVolumes: []
+  # -- Shared container mounts as a list or a map keyed by mount path.
+  # volumeMounts: []
+  # -- Deprecated list-only alias for `volumeMounts`.
   extraVolumeMounts: []
   # -- Shared imagePullSecrets appended to all workload specs.
   extraImagePullSecrets: []
   # -- Shared container resources applied when container-level `resources` are omitted.
   resources: {}
-  # -- Shared pod tolerations.
+  # -- Shared pod tolerations. Supports Helm templates and applies when workload tolerations are omitted or empty.
   tolerations: []
   # -- Shared nodeSelector applied to all workload pod specs unless overridden per workload.
   nodeSelector: {}
@@ -112,6 +112,8 @@ generic:
   serviceAccountName: ""
   # -- Shared automountServiceAccountToken used when workload-level value is omitted.
   # automountServiceAccountToken: true
+  # -- Controls Service environment variable injection. Workload and family values take precedence. Omit to use the Kubernetes default.
+  # enableServiceLinks: true
   # -- Enable generated affinity presets when workload affinity is not specified.
   # Disabled by default since v3.1.1: no `affinity` block is rendered unless requested.
   usePredefinedAffinity: false
@@ -214,7 +216,7 @@ defaultImageTag: latest
 # -- Default container image pull policy used when a container omits `imagePullPolicy`.
 defaultImagePullPolicy: IfNotPresent
 
-# -- Ingress resources keyed by host or logical name.
+# -- Ingress resources keyed by host or logical name. Wildcard keys require a valid explicit name.
 ingresses: {}
 
 # -- Shared defaults applied to rendered Service resources.
@@ -226,7 +228,7 @@ services: {}
 # -- NetworkPolicies keyed by resource suffix.
 networkPolicies: {}
 
-# -- Shared defaults applied to Deployment workloads.
+# -- Shared defaults applied to Deployment workloads; `replicas` is optional and unset by default.
 deploymentsGeneral: {}
 
 # -- Deployment workloads keyed by resource suffix.
@@ -244,7 +246,7 @@ podsGeneral: {}
 # -- Pod workloads keyed by resource suffix.
 pods: {}
 
-# -- Shared defaults applied to StatefulSet workloads.
+# -- Shared defaults applied to StatefulSet workloads; `replicas` is optional and unset by default.
 statefulSetsGeneral: {}
 
 # -- StatefulSet workloads keyed by resource suffix.
