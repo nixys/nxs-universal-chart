@@ -1,0 +1,116 @@
+suite: volume and mount map syntax
+templates:
+  - templates/workloads/deployment.yml
+
+tests:
+  - it: composes values files, applies scope overrides and checksums, and preserves lists
+    values:
+      - values/volume_maps_base.values.yaml
+      - values/volume_maps_overlay.values.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - {name: legacy, emptyDir: {}}
+            - {name: other, emptyDir: {}}
+            - {name: agent, emptyDir: {}}
+            - {name: kerberos, secret: {secretName: keytab, optional: true}}
+            - {name: settings, secret: {secretName: settings}}
+            - {name: surviving, configMap: {name: RELEASE-NAME-surviving}}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - {name: legacy, mountPath: /legacy}
+            - {name: agent, mountPath: /agent}
+            - {name: kerberos, mountPath: /etc/krb, subPath: keytab}
+            - {name: kerberos, mountPath: /etc/krb-copy}
+            - {name: agent, mountPath: /etc/settings}
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          value:
+            - {name: agent, mountPath: /agent}
+            - {name: kerberos, mountPath: /etc/krb, subPath: keytab}
+      - contains:
+          path: spec.template.spec.initContainers[1].volumeMounts
+          content: {name: settings, mountPath: /etc/settings, readOnly: true}
+      - exists:
+          path: spec.template.metadata.annotations["checksum/configmap-surviving"]
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/configmap-settings"]
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/configmap-removed"]
+
+  - it: rejects a name that conflicts with the volume map key
+    set:
+      generic.volumes.cache: {name: wrong, type: emptyDir}
+      deployments.api.containers.app: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: 'generic volumes["cache"]: name must match the map key'
+
+  - it: rejects a path that conflicts with the mount map key
+    set:
+      deployments.api.containers.app.volumeMounts:
+        /cache: {name: cache, mountPath: /wrong}
+    asserts:
+      - failedTemplate:
+          errorMessage: 'container volumeMounts["/cache"]: mountPath must match the map key'
+
+  - it: rejects two volume maps defining the same name at one scope
+    set:
+      generic.volumes.cache: {type: emptyDir}
+      generic.extraVolumes.cache: {emptyDir: {}}
+      deployments.api.containers.app: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: 'generic extraVolumes["cache"] duplicates generic volumes["cache"]'
+
+  - it: checks list collisions after rendering templated names
+    set:
+      generic.volumeName: cache
+      generic.volumes.cache: {type: emptyDir}
+      deployments.api.extraVolumes:
+        - {name: '{{ .Values.generic.volumeName }}', emptyDir: {}}
+      deployments.api.containers.app: {}
+    asserts:
+      - failedTemplate:
+          errorMessage: 'volume map entry "cache" collides with a rendered list entry'
+
+  - it: checks for collisions with the list-only mount alias
+    set:
+      generic.volumeMounts:
+        /cache: {name: cache}
+      deployments.api.containers.app.extraVolumeMounts:
+        - {name: cache, mountPath: /cache}
+    asserts:
+      - failedTemplate:
+          errorMessage: 'volumeMount map entry "/cache" collides with a rendered list entry'
+
+  - it: rejects invalid map entries and map syntax for the list-only alias
+    set:
+      generic.volumes.cache: {type: unknown}
+      deploymentsGeneral.volumeMounts:
+        /cache: {readOnly: true}
+      deployments.api.containers.app.extraVolumeMounts:
+        /cache: {name: cache}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'generic/volumes/cache/type'
+      - failedTemplate:
+          errorPattern: 'deploymentsGeneral/volumeMounts'
+      - failedTemplate:
+          errorPattern: 'extraVolumeMounts'
+
+  - it: renders identity keys literally and still templates mount values
+    set:
+      generic.volumes:
+        'true': {type: emptyDir}
+      deployments.api.containers.app.volumeMounts:
+        '/{{ .Release.Name }}': {name: '{{ "tr" }}ue'}
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0].name
+          value: 'true'
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0]
+          value: {name: 'true', mountPath: '/{{ .Release.Name }}'}

@@ -1,0 +1,18 @@
+generic:
+  volumeSecret: keytab
+  volumes:
+    settings: {type: configMap}
+    surviving: {type: configMap}
+    removed: {type: configMap}
+  extraVolumes:
+    kerberos:
+      secret:
+        secretName: '{{ .Values.generic.volumeSecret }}'
+        optional: true
+  volumeMounts:
+    /etc/krb: {name: kerberos, subPath: keytab}
+    /etc/settings: {name: settings}
+configMaps:
+  settings: {data: {config: old}}
+  surviving: {data: {config: kept}}
+  removed: {data: {config: removed}}

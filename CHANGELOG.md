@@ -1,5 +1,33 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+* Share environment variables and imports through `sharedEnvironment`. Each workload family opts in separately for main and init containers with `inheritSharedEnvironment`. Existing `generic` keys remain untouched. Adapted from [#153](https://github.com/nixys/nxs-universal-chart/pull/153) by @rift0nix.
+
+## [3.2.6] - December 22, 2026
+
+### Added
+
+* Set `enableServiceLinks` on individual workloads, workload families or `generic`. Explicit `false` takes precedence over inherited defaults. ([#146](https://github.com/nixys/nxs-universal-chart/pull/146), by @movergan)
+* Use maps keyed by volume name for `volumes` and `extraVolumes`, or by mount path for `volumeMounts`. Lists keep their order. ([#152](https://github.com/nixys/nxs-universal-chart/pull/152), by @rift0nix)
+* Configure `restartPolicy`, `terminationMessagePath` and `terminationMessagePolicy` on main and init containers. ([#154](https://github.com/nixys/nxs-universal-chart/pull/154), by @rift0nix) ([#156](https://github.com/nixys/nxs-universal-chart/pull/156), by @rift0nix)
+
+### Fixed
+
+* Restore `podManagementPolicy` for StatefulSets. ([#145](https://github.com/nixys/nxs-universal-chart/pull/145), by @rift0nix)
+* Evaluate Helm expressions in workload and generic tolerations. ([#147](https://github.com/nixys/nxs-universal-chart/pull/147), by @rift0nix)
+* Render a single Pod `restartPolicy` for Jobs, CronJobs and Helm hook Jobs, defaulting to `Never`. ([#149](https://github.com/nixys/nxs-universal-chart/pull/149), by @movergan)
+* Quote wildcard Ingress hosts and derive the default TLS Secret name from the resolved Ingress name. ([#150](https://github.com/nixys/nxs-universal-chart/pull/150), by @rift0nix)
+* Restore replica defaults from `deploymentsGeneral` and `statefulSetsGeneral`. Explicit zero is preserved and chart-managed HPA targets omit `spec.replicas`. ([#151](https://github.com/nixys/nxs-universal-chart/pull/151), by @rift0nix)
+
+### Upgrade notes
+
+* Check previously ignored settings before upgrading. An existing StatefulSet cannot change its pod management policy. For external autoscalers, omit replica counts at both levels.
+* Use container restart policies only on clusters that support them for the selected container type. Pod restart policies remain independent.
+* Custom templates reading `generic.volumes`, `generic.extraVolumes` or `generic.volumeMounts` should handle missing keys. These fields no longer default to empty lists.
+
 ## [3.2.5] - November 27, 2026
 
 ### Added

@@ -72,3 +72,22 @@ deployments:
         ports:
           - name: http
             containerPort: 8080
+
+jobs:
+  migrate:
+    restartPolicy: OnFailure
+    containers:
+      main: {image: busybox}
+
+cronJobs:
+  cleanup:
+    schedule: "0 1 * * *"
+    restartPolicy: Never
+    containers:
+      main: {image: busybox}
+
+hooks:
+  prepare:
+    restartPolicy: Never
+    containers:
+      main: {image: busybox}

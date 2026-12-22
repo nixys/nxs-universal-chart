@@ -1,0 +1,34 @@
+suite: container termination messages
+templates:
+  - templates/workloads/deployment.yml
+release:
+  name: smoke-test
+tests:
+  - it: renders termination message settings only on containers that specify them
+    set:
+      deployments.app.initContainers:
+        - name: setup
+          image: busybox
+          terminationMessagePath: /tmp/setup-log
+          terminationMessagePolicy: File
+      deployments.app.containers.main.image: nginx
+      deployments.app.containers.main.terminationMessagePath: '/tmp/{{ .Release.Name }}-log'
+      deployments.app.containers.main.terminationMessagePolicy: FallbackToLogsOnError
+      deployments.app.containers.sidecar.image: busybox
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].terminationMessagePath
+          value: /tmp/setup-log
+      - equal:
+          path: spec.template.spec.initContainers[0].terminationMessagePolicy
+          value: File
+      - equal:
+          path: spec.template.spec.containers[0].terminationMessagePath
+          value: /tmp/smoke-test-log
+      - equal:
+          path: spec.template.spec.containers[0].terminationMessagePolicy
+          value: FallbackToLogsOnError
+      - notExists:
+          path: spec.template.spec.containers[1].terminationMessagePath
+      - notExists:
+          path: spec.template.spec.containers[1].terminationMessagePolicy

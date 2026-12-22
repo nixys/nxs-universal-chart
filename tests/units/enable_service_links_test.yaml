@@ -1,0 +1,57 @@
+suite: enableServiceLinks
+templates:
+  - templates/workloads/deployment.yml
+  - templates/workloads/pod.yml
+  - templates/batch/cronjob.yml
+tests:
+  - it: omits the field when unset
+    template: templates/workloads/deployment.yml
+    set:
+      deployments.app.containers.main.image: "nginx:1.27.5"
+    asserts:
+      - notExists:
+          path: spec.template.spec.enableServiceLinks
+
+  - it: inherits false from generic for a Pod
+    template: templates/workloads/pod.yml
+    set:
+      generic.enableServiceLinks: false
+      pods.app.containers.main.image: "nginx:1.27.5"
+    asserts:
+      - equal:
+          path: spec.enableServiceLinks
+          value: false
+
+  - it: uses the workload-family value before generic
+    template: templates/workloads/deployment.yml
+    set:
+      generic.enableServiceLinks: true
+      deploymentsGeneral.enableServiceLinks: false
+      deployments.app.containers.main.image: "nginx:1.27.5"
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: uses an explicit false from the workload before its family
+    template: templates/batch/cronjob.yml
+    set:
+      cronJobsGeneral.enableServiceLinks: true
+      cronJobs.cleanup.enableServiceLinks: false
+      cronJobs.cleanup.schedule: "*/5 * * * *"
+      cronJobs.cleanup.containers.main.image: "nginx:1.27.5"
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.enableServiceLinks
+          value: false
+
+  - it: allows a workload to opt back in
+    template: templates/workloads/deployment.yml
+    set:
+      generic.enableServiceLinks: false
+      deployments.app.enableServiceLinks: true
+      deployments.app.containers.main.image: "nginx:1.27.5"
+    asserts:
+      - equal:
+          path: spec.template.spec.enableServiceLinks
+          value: true
