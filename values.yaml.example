@@ -144,6 +144,8 @@ networkPolicies:
         - Ingress
 
 deploymentsGeneral:
+  # Not rendered for api while hpas.api targets the Deployment.
+  replicas: 2
   podAnnotations:
     checksum/envs: '{{ include "helpers.workload.checksum" (printf "%s%s" $.Values.envs $.Values.envsString) }}'
 
@@ -158,8 +160,6 @@ deployments:
         syncWave: "10"
         syncOptions:
           - ServerSideApply=true
-    # Not rendered while hpas.api targets this Deployment: the HPA owns the replica count.
-    replicas: 2
     extraSelectorLabels:
       component: api
     serviceAccountName: deployer
@@ -266,13 +266,15 @@ pods:
         args:
           - sleep 3600
 
+statefulSetsGeneral:
+  replicas: 1
+
 statefulSets:
   worker:
     labels:
       component: worker
     annotations:
       note: background-processor
-    replicas: 1
     serviceName: headless
     podManagementPolicy: Parallel
     extraSelectorLabels:
