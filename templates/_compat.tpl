@@ -516,6 +516,16 @@ Resolve container image reference: `<image>:<tag>` with both parts coerced to st
 {{- printf "%s:%s" (include "helpers.tostring" (dict "value" $image)) (include "helpers.tostring" (dict "value" $imageTag)) -}}
 {{- end -}}
 
+{{- define "helpers.workloads.terminationMessage" -}}
+{{- range $field := list "terminationMessagePath" "terminationMessagePolicy" }}
+  {{- with (get $.container $field) }}
+    {{- with (include "helpers.tplvalues.render" (dict "value" . "context" $.context)) }}
+{{ $field }}: {{ . | quote }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "helpers.resources.isEnabled" -}}
 {{- $value := .value | default dict -}}
 {{- if and $value (not ($value.disabled | default false)) -}}true{{- else -}}false{{- end -}}
@@ -1113,6 +1123,9 @@ initContainers:
   {{- if get $container "tty" }}
   tty: {{ get $container "tty" }}
   {{- end }}
+  {{- with (include "helpers.workloads.terminationMessage" (dict "container" $container "context" $)) }}
+  {{- . | trim | nindent 2 }}
+  {{- end }}
   {{- include "helpers.securityContext" (dict "securityContext" (get $container "securityContext") "genericSecurityContext" $.Values.generic.containerSecurityContext "context" $) | nindent 2 }}
   {{- if $diagnosticEnabled }}
   args: {{- include "helpers.tplvalues.render" (dict "value" $.Values.diagnosticMode.args "context" $) | nindent 2 }}
@@ -1179,6 +1192,9 @@ containers:
   {{- end }}
   {{- if get $container "tty" }}
   tty: {{ get $container "tty" }}
+  {{- end }}
+  {{- with (include "helpers.workloads.terminationMessage" (dict "container" $container "context" $)) }}
+  {{- . | trim | nindent 2 }}
   {{- end }}
   {{- include "helpers.securityContext" (dict "securityContext" (get $container "securityContext") "genericSecurityContext" $.Values.generic.containerSecurityContext "context" $) | nindent 2 }}
   {{- if $diagnosticEnabled }}

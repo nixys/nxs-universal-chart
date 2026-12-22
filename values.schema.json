@@ -565,7 +565,10 @@
         "imagePullPolicy": {
           "$ref": "#/definitions/stringValue"
         },
-        "restartPolicy": {
+        "terminationMessagePath": {
+          "$ref": "#/definitions/stringValue"
+        },
+        "terminationMessagePolicy": {
           "$ref": "#/definitions/stringValue"
         },
         "command": {
