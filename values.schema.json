@@ -521,9 +521,22 @@
       "default": [],
       "items": {}
     },
+    "conditionalDisabled": {
+      "type": ["boolean", "string", "null"]
+    },
     "containerEnv": {
       "anyOf": [
-        { "$ref": "#/definitions/freeFormArray" },
+        {
+          "type": "array",
+          "default": [],
+          "items": {
+            "properties": {
+              "disabled": {
+                "$ref": "#/definitions/conditionalDisabled"
+              }
+            }
+          }
+        },
         {
           "type": "object",
           "propertyNames": {
@@ -535,9 +548,21 @@
               {
                 "type": "object",
                 "additionalProperties": false,
+                "required": ["value"],
+                "properties": {
+                  "value": { "type": "string" },
+                  "valueFrom": { "type": "null" },
+                  "disabled": { "$ref": "#/definitions/conditionalDisabled" }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
                 "required": ["valueFrom"],
                 "properties": {
-                  "valueFrom": { "type": "object", "minProperties": 1 }
+                  "value": { "type": "null" },
+                  "valueFrom": { "type": "object", "minProperties": 1 },
+                  "disabled": { "$ref": "#/definitions/conditionalDisabled" }
                 }
               }
             ]

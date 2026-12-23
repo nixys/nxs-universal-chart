@@ -1,0 +1,13 @@
+deployments:
+  api:
+    containers:
+      app:
+        env:
+          SWITCH_TO_REF:
+            value: "legacy"
+            disabled: true
+          SWITCH_TO_VALUE:
+            valueFrom:
+              secretKeyRef:
+                name: old-secret
+                key: mode

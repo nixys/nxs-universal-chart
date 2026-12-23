@@ -413,6 +413,33 @@ false
 {{ toYaml $entries }}
 {{- end -}}
 
+{{/*
+Strictly evaluate an optional entry-level `disabled` condition.
+Returns "true" or "false". Absent or literal null behaves as "false".
+String values are rendered via tpl in the root chart context, trimmed, and
+must equal strictly lowercase "true" or "false".
+*/}}
+{{- define "helpers.conditions.isDisabled" -}}
+{{- $val := .value -}}
+{{- $entry := .entry | default "entry" -}}
+{{- if kindIs "invalid" $val -}}
+false
+{{- else if kindIs "bool" $val -}}
+{{- if $val -}}true{{- else -}}false{{- end -}}
+{{- else if kindIs "string" $val -}}
+{{- $rendered := tpl $val .context | trim -}}
+{{- if eq $rendered "true" -}}
+true
+{{- else if eq $rendered "false" -}}
+false
+{{- else -}}
+{{- fail (printf "%s: disabled must evaluate to lowercase \"true\" or \"false\", got %q" $entry $rendered) -}}
+{{- end -}}
+{{- else -}}
+{{- fail (printf "%s: disabled must be a boolean, string, or null, got %s" $entry (kindOf $val)) -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "helpers.workloads.envs" -}}
 {{- $ctx := .context -}}
 {{- $general := .general | default dict -}}
@@ -428,13 +455,77 @@ false
 {{- $envs = list $family $containerOnly -}}
 {{- end -}}
 {{- $hasEnv := false -}}
-{{- range $envs -}}
-{{- if kindIs "map" . -}}
-{{- range $_, $value := . -}}
-{{- if ne $value nil -}}{{- $hasEnv = true -}}{{- end -}}
+{{- $filteredEnvs := list -}}
+{{- range $scopeEnv := $envs -}}
+{{- if kindIs "map" $scopeEnv -}}
+{{- $entries := list -}}
+{{- range $key, $value := $scopeEnv -}}
+{{- if eq $key "" -}}
+{{- fail "env: variable name must not be empty" -}}
 {{- end -}}
-{{- else if . -}}
+{{- if kindIs "invalid" $value -}}
+{{- else if kindIs "string" $value -}}
+{{- $entries = append $entries (dict "key" $key "kind" "value" "payload" $value) -}}
+{{- else if kindIs "map" $value -}}
+{{- range $field, $_ := $value -}}
+{{- if not (has $field (list "value" "valueFrom" "disabled")) -}}
+{{- fail (printf "env: variable %q has unsupported field %q" $key $field) -}}
+{{- end -}}
+{{- end -}}
+{{- $hasValue := and (hasKey $value "value") (not (kindIs "invalid" (get $value "value"))) -}}
+{{- $hasValueFrom := and (hasKey $value "valueFrom") (not (kindIs "invalid" (get $value "valueFrom"))) -}}
+{{- if and $hasValue $hasValueFrom -}}
+{{- fail (printf "env: variable %q cannot set both value and valueFrom" $key) -}}
+{{- end -}}
+{{- if not (or $hasValue $hasValueFrom) -}}
+{{- fail (printf "env: variable %q must set either value or valueFrom" $key) -}}
+{{- end -}}
+{{- if and $hasValue (not (kindIs "string" (get $value "value"))) -}}
+{{- fail (printf "env: variable %q field value must be a string" $key) -}}
+{{- end -}}
+{{- if and $hasValueFrom (or (not (kindIs "map" (get $value "valueFrom"))) (eq (len (get $value "valueFrom")) 0)) -}}
+{{- fail (printf "env: variable %q field valueFrom must be a non-empty object" $key) -}}
+{{- end -}}
+{{- $disabled := false -}}
+{{- if hasKey $value "disabled" -}}
+{{- $disabled = eq "true" (include "helpers.conditions.isDisabled" (dict "value" (get $value "disabled") "context" $ctx "entry" (printf "env: variable %q" $key))) -}}
+{{- end -}}
+{{- if not $disabled -}}
+{{- if $hasValue -}}
+{{- $entries = append $entries (dict "key" $key "kind" "value" "payload" (get $value "value")) -}}
+{{- else -}}
+{{- $entries = append $entries (dict "key" $key "kind" "valueFrom" "payload" (get $value "valueFrom")) -}}
+{{- end -}}
+{{- end -}}
+{{- else -}}
+{{- fail (printf "env: variable %q must be a string, null, or an object with value or valueFrom" $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if gt (len $entries) 0 -}}
 {{- $hasEnv = true -}}
+{{- $filteredEnvs = append $filteredEnvs (dict "kind" "map" "entries" $entries) -}}
+{{- end -}}
+{{- else if kindIs "slice" $scopeEnv -}}
+{{- $items := list -}}
+{{- range $idx, $item := $scopeEnv -}}
+{{- if kindIs "map" $item -}}
+{{- $disabled := false -}}
+{{- if hasKey $item "disabled" -}}
+{{- $disabled = eq "true" (include "helpers.conditions.isDisabled" (dict "value" (get $item "disabled") "context" $ctx "entry" (printf "env[%d]" $idx))) -}}
+{{- end -}}
+{{- if not $disabled -}}
+{{- $items = append $items (omit $item "disabled") -}}
+{{- end -}}
+{{- else -}}
+{{- $items = append $items $item -}}
+{{- end -}}
+{{- end -}}
+{{- if gt (len $items) 0 -}}
+{{- $hasEnv = true -}}
+{{- $filteredEnvs = append $filteredEnvs (dict "kind" "slice" "items" $items) -}}
+{{- end -}}
+{{- else if not (kindIs "invalid" $scopeEnv) -}}
+{{- fail (printf "env: expected a list or map, got %s" (kindOf $scopeEnv)) -}}
 {{- end -}}
 {{- end -}}
 {{- if or $general.envsFromConfigmap $v.envsFromConfigmap $general.envsFromSecret $v.envsFromSecret $hasEnv -}}
@@ -452,10 +543,10 @@ env:
 {{ include "helpers.secrets.includeEnv" (dict "value" . "context" $ctx) | nindent 2 }}
 {{- end }}
 {{- $seen := dict }}
-{{- range $envs }}
-{{- if kindIs "map" . }}
-{{- range $key, $value := . }}
-{{- if ne $value nil }}
+{{- range $block := $filteredEnvs }}
+{{- if eq $block.kind "map" }}
+{{- range $entry := $block.entries }}
+{{- $key := $entry.key }}
 {{- $name := $key }}
 {{- if contains "{{" $key }}
 {{- $name = include "helpers.tplvalues.render" (dict "value" $key "context" $ctx) }}
@@ -468,18 +559,14 @@ env:
 {{- end }}
 {{- $_ := set $seen $name $key }}
   - name: {{ $name | quote }}
-{{- if kindIs "map" $value }}
-{{- if not $value.valueFrom }}
-{{- fail (printf "env: variable %q must be a string, null, or an object with valueFrom" $key) }}
-{{- end }}
-    valueFrom: {{- include "helpers.tplvalues.render" (dict "value" $value.valueFrom "context" $ctx) | nindent 6 }}
+{{- if eq $entry.kind "valueFrom" }}
+    valueFrom: {{- include "helpers.tplvalues.render" (dict "value" $entry.payload "context" $ctx) | nindent 6 }}
 {{- else }}
-    value: {{ include "helpers.tplvalues.render" (dict "value" $value "context" $ctx) | quote }}
+    value: {{ include "helpers.tplvalues.render" (dict "value" $entry.payload "context" $ctx) | quote }}
 {{- end }}
 {{- end }}
-{{- end }}
-{{- else if . }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) | nindent 2 }}
+{{- else }}
+{{ include "helpers.tplvalues.render" (dict "value" $block.items "context" $ctx) | nindent 2 }}
 {{- end }}
 {{- end }}
 {{- end -}}

@@ -1,0 +1,15 @@
+deployments:
+  api:
+    containers:
+      app:
+        env:
+          SWITCH_TO_REF:
+            value: null
+            valueFrom:
+              secretKeyRef:
+                name: prod-creds
+                key: token
+            disabled: null
+          SWITCH_TO_VALUE:
+            value: "standalone"
+            valueFrom: null
