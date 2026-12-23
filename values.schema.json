@@ -160,7 +160,17 @@
         },
         "volumes": {
           "anyOf": [
-            { "$ref": "#/definitions/freeFormArray" },
+            {
+              "type": "array",
+              "default": [],
+              "items": {
+                "properties": {
+                  "disabled": {
+                    "$ref": "#/definitions/conditionalDisabled"
+                  }
+                }
+              }
+            },
             { "$ref": "#/definitions/typedVolumeMap" }
           ]
         },
@@ -521,6 +531,9 @@
       "default": [],
       "items": {}
     },
+    "conditionalDisabled": {
+      "type": ["boolean", "string"]
+    },
     "containerEnv": {
       "anyOf": [
         { "$ref": "#/definitions/freeFormArray" },
@@ -744,6 +757,9 @@
         },
         "medium": {
           "$ref": "#/definitions/stringValue"
+        },
+        "disabled": {
+          "$ref": "#/definitions/conditionalDisabled"
         }
       }
     },
@@ -771,14 +787,25 @@
     },
     "rawVolumeListOrMap": {
       "anyOf": [
-        { "$ref": "#/definitions/freeFormArray" },
+        {
+          "type": "array",
+          "default": [],
+          "items": {
+            "properties": {
+              "disabled": {
+                "$ref": "#/definitions/conditionalDisabled"
+              }
+            }
+          }
+        },
         {
           "type": "object",
           "propertyNames": { "$ref": "#/definitions/nonEmptyString" },
           "additionalProperties": {
             "type": ["object", "null"],
             "properties": {
-              "name": { "$ref": "#/definitions/stringValue" }
+              "name": { "$ref": "#/definitions/stringValue" },
+              "disabled": { "$ref": "#/definitions/conditionalDisabled" }
             }
           }
         }
@@ -786,7 +813,17 @@
     },
     "volumeMountListOrMap": {
       "anyOf": [
-        { "$ref": "#/definitions/freeFormArray" },
+        {
+          "type": "array",
+          "default": [],
+          "items": {
+            "properties": {
+              "disabled": {
+                "$ref": "#/definitions/conditionalDisabled"
+              }
+            }
+          }
+        },
         {
           "type": "object",
           "propertyNames": { "$ref": "#/definitions/nonEmptyString" },
@@ -795,7 +832,8 @@
             "required": ["name"],
             "properties": {
               "name": { "$ref": "#/definitions/nonEmptyString" },
-              "mountPath": { "$ref": "#/definitions/stringValue" }
+              "mountPath": { "$ref": "#/definitions/stringValue" },
+              "disabled": { "$ref": "#/definitions/conditionalDisabled" }
             }
           }
         }
