@@ -6,7 +6,7 @@ release:
   name: cond-env
 
 tests:
-  - it: evaluates static, null, and templated conditions for maps and lists
+  - it: evaluates static and templated conditions for maps and lists
     template: templates/workloads/deployment.yml
     set:
       featureOn: true
@@ -14,7 +14,6 @@ tests:
       deployments.api.containers.app.env:
         A_EMPTY:
           value: ""
-          disabled: null
         B_SHORT: "plain"
         C_NULL_STR: '{{ "null" }}'
         D_REF_ON:
@@ -47,7 +46,6 @@ tests:
           disabled: '{{ not .Values.featureOff }}'
         - name: LAST
           value: "2"
-          disabled: null
     asserts:
       - equal:
           path: spec.template.spec.containers[0].env
@@ -173,7 +171,7 @@ tests:
       - notExists:
           path: spec.template.spec.initContainers[0].env
 
-  - it: supports same-path multi-file overlays switching payloads and resetting disabled with null
+  - it: supports same-path multi-file overlays switching payloads and re-enabling disabled
     template: templates/workloads/deployment.yml
     values:
       - values/conditional_env_base.values.yaml
@@ -199,8 +197,10 @@ tests:
         BAD_VALUE: {value: 123, disabled: true}
         EMPTY_VF: {valueFrom: {}, disabled: true}
         BAD_DISABLED: {value: "a", disabled: 123}
+        NULL_DISABLED: {value: "a", disabled: null}
       deployments.api.initContainers.setup.env:
         - {name: BAD_LIST, value: "a", disabled: 123}
+        - {name: NULL_LIST, value: "a", disabled: null}
     asserts:
       - failedTemplate:
           errorPattern: "containers/app/env/BOTH"
@@ -217,7 +217,11 @@ tests:
       - failedTemplate:
           errorPattern: "containers/app/env/BAD_DISABLED"
       - failedTemplate:
+          errorPattern: "containers/app/env/NULL_DISABLED"
+      - failedTemplate:
           errorPattern: "initContainers/setup/env/0/disabled"
+      - failedTemplate:
+          errorPattern: "initContainers/setup/env/1/disabled"
 
   - it: rejects invalid rendered disabled string on map entry with key diagnostic
     template: templates/workloads/deployment.yml

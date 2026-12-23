@@ -413,21 +413,13 @@ false
 {{ toYaml $entries }}
 {{- end -}}
 
-{{/*
-Strictly evaluate an optional `disabled` field on an entry map.
-Returns "true" or "false". Absent or literal null behaves as "false".
-String values are rendered via tpl in the root chart context, trimmed, and
-must equal strictly lowercase "true" or "false".
-*/}}
 {{- define "helpers.conditions.isDisabled" -}}
 {{- $entry := .entry | default "entry" -}}
 {{- if not (hasKey .item "disabled") -}}
   false
 {{- else -}}
   {{- $val := get .item "disabled" -}}
-  {{- if kindIs "invalid" $val -}}
-    false
-  {{- else if kindIs "bool" $val -}}
+  {{- if kindIs "bool" $val -}}
     {{- if $val }}true{{ else }}false{{ end -}}
   {{- else if kindIs "string" $val -}}
     {{- $rendered := tpl $val .context | trim -}}
@@ -437,7 +429,7 @@ must equal strictly lowercase "true" or "false".
       {{- fail (printf "%s: disabled must evaluate to lowercase \"true\" or \"false\", got %q" $entry $rendered) -}}
     {{- end -}}
   {{- else -}}
-    {{- fail (printf "%s: disabled must be a boolean, string, or null, got %s" $entry (kindOf $val)) -}}
+    {{- fail (printf "%s: disabled must be a boolean or string, got %s" $entry (kindOf $val)) -}}
   {{- end -}}
 {{- end -}}
 {{- end -}}

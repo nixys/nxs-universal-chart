@@ -522,7 +522,7 @@
       "items": {}
     },
     "conditionalDisabled": {
-      "type": ["boolean", "string", "null"]
+      "type": ["boolean", "string"]
     },
     "containerEnv": {
       "anyOf": [

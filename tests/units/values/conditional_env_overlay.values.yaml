@@ -9,7 +9,7 @@ deployments:
               secretKeyRef:
                 name: prod-creds
                 key: token
-            disabled: null
+            disabled: false
           SWITCH_TO_VALUE:
             value: "standalone"
             valueFrom: null
