@@ -461,60 +461,39 @@ false
 {{- range $scopeEnv := .envs -}}
   {{- if kindIs "map" $scopeEnv -}}
     {{- range $key, $value := $scopeEnv -}}
-      {{- if eq $key "" -}}
-        {{- fail "env: variable name must not be empty" -}}
-      {{- end -}}
-      {{- if kindIs "invalid" $value -}}
-        {{- continue -}}
-      {{- end -}}
-      {{- $kind := "value" -}}
-      {{- $payload := $value -}}
+      {{- if eq $key "" }}{{- fail "env: variable name must not be empty" }}{{- end -}}
+      {{- if kindIs "invalid" $value }}{{- continue }}{{- end -}}
+      {{- $entry := dict "value" $value -}}
       {{- if kindIs "map" $value -}}
         {{- $_ := include "helpers.workloads.validateEnvMapObject" (dict "key" $key "value" $value) -}}
-        {{- if eq "true" (include "helpers.conditions.isDisabled" (dict "item" $value "context" $ctx "entry" (printf "env: variable %q" $key))) -}}
-          {{- continue -}}
-        {{- end -}}
-        {{- if and (hasKey $value "valueFrom") (not (kindIs "invalid" (get $value "valueFrom"))) -}}
-          {{- $kind = "valueFrom" -}}
-          {{- $payload = get $value "valueFrom" -}}
-        {{- else -}}
-          {{- $payload = get $value "value" -}}
-        {{- end -}}
+        {{- if eq "true" (include "helpers.conditions.isDisabled" (dict "item" $value "context" $ctx "entry" (printf "env: variable %q" $key))) }}{{- continue }}{{- end -}}
+        {{- $entry = $value -}}
       {{- else if not (kindIs "string" $value) -}}
         {{- fail (printf "env: variable %q must be a string, null, or an object with value or valueFrom" $key) -}}
       {{- end -}}
       {{- $name := $key -}}
-      {{- if contains "{{" $key -}}
-        {{- $name = include "helpers.tplvalues.render" (dict "value" $key "context" $ctx) -}}
-      {{- end -}}
-      {{- if not $name -}}
-        {{- fail (printf "env: variable name %q renders to an empty string" $key) -}}
-      {{- end -}}
-      {{- if hasKey $seen $name -}}
-        {{- fail (printf "env: variable names %q and %q both render to %q" (get $seen $name) $key $name) -}}
-      {{- end -}}
+      {{- if contains "{{" $key }}{{- $name = tpl $key $ctx }}{{- end -}}
+      {{- if not $name }}{{- fail (printf "env: variable name %q renders to an empty string" $key) }}{{- end -}}
+      {{- if hasKey $seen $name }}{{- fail (printf "env: variable names %q and %q both render to %q" (get $seen $name) $key $name) }}{{- end -}}
       {{- $_ := set $seen $name $key }}
 - name: {{ $name | quote }}
-      {{- if eq $kind "valueFrom" }}
-  valueFrom: {{- include "helpers.tplvalues.render" (dict "value" $payload "context" $ctx) | nindent 4 }}
+      {{- if $entry.valueFrom }}
+  valueFrom: {{- include "helpers.tplvalues.render" (dict "value" $entry.valueFrom "context" $ctx) | nindent 4 }}
       {{- else }}
-  value: {{ include "helpers.tplvalues.render" (dict "value" $payload "context" $ctx) | quote }}
+  value: {{ tpl $entry.value $ctx | quote }}
       {{- end }}
     {{- end -}}
   {{- else if kindIs "slice" $scopeEnv -}}
     {{- $items := list -}}
     {{- range $idx, $item := $scopeEnv -}}
       {{- if kindIs "map" $item -}}
-        {{- if eq "true" (include "helpers.conditions.isDisabled" (dict "item" $item "context" $ctx "entry" (printf "env[%d]" $idx))) -}}
-          {{- continue -}}
-        {{- end -}}
-        {{- $items = append $items (omit $item "disabled") -}}
-      {{- else -}}
-        {{- $items = append $items $item -}}
+        {{- if eq "true" (include "helpers.conditions.isDisabled" (dict "item" $item "context" $ctx "entry" (printf "env[%d]" $idx))) }}{{- continue }}{{- end -}}
+        {{- $item = omit $item "disabled" -}}
       {{- end -}}
+      {{- $items = append $items $item -}}
     {{- end -}}
-    {{- if $items }}
-{{ include "helpers.tplvalues.render" (dict "value" $items "context" $ctx) }}
+    {{- with $items }}
+{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
     {{- end -}}
   {{- else if not (kindIs "invalid" $scopeEnv) -}}
     {{- fail (printf "env: expected a list or map, got %s" (kindOf $scopeEnv)) -}}
