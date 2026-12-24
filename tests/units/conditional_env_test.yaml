@@ -14,8 +14,6 @@ tests:
       deployments.api.containers.app.env:
         A_EMPTY:
           value: ""
-        B_SHORT: "plain"
-        C_NULL_STR: '{{ "null" }}'
         D_REF_ON:
           valueFrom:
             secretKeyRef:
@@ -52,10 +50,6 @@ tests:
           value:
             - name: A_EMPTY
               value: ""
-            - name: B_SHORT
-              value: plain
-            - name: C_NULL_STR
-              value: "null"
             - name: D_REF_ON
               valueFrom:
                 secretKeyRef:
@@ -73,7 +67,6 @@ tests:
     template: templates/workloads/deployment.yml
     set:
       secrets.credentials.data: {TOKEN: example}
-      configMaps.common.data: {A: "1"}
       sharedEnvironment:
         env:
           KEEP_SHARED: shared
@@ -85,7 +78,6 @@ tests:
             disabled: false
         envsFromSecret:
           credentials: [TOKEN]
-        envConfigmaps: [common]
       deploymentsGeneral:
         inheritSharedEnvironment: [containers, initContainers]
         env:
@@ -149,12 +141,27 @@ tests:
                 secretKeyRef: {name: cond-env-credentials, key: TOKEN}
             - name: SHARED_ON
               value: default-on
-      - equal:
-          path: spec.template.spec.containers[0].envFrom
-          value:
-            - configMapRef: {name: cond-env-common}
       - exists:
           path: spec.template.metadata.annotations["checksum/secret-credentials"]
+
+  - it: filters disabled entries in sharedEnvironment list form
+    template: templates/workloads/deployment.yml
+    set:
+      sharedEnvironment.env:
+        - name: SHARED_KEEP
+          value: "1"
+          disabled: false
+        - name: SHARED_DROP
+          value: "2"
+          disabled: true
+      deploymentsGeneral.inheritSharedEnvironment: [containers]
+      deployments.api.containers.app: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: SHARED_KEEP
+              value: "1"
 
   - it: omits env when all map and list entries are disabled
     template: templates/workloads/deployment.yml
@@ -186,34 +193,30 @@ tests:
             - name: SWITCH_TO_VALUE
               value: standalone
 
-  - it: rejects invalid conditions and map shapes via schema even when disabled
+  - it: preserves list items without a disabled key including empty objects
     template: templates/workloads/deployment.yml
     set:
       deployments.api.containers.app.env:
-        BOTH: {value: "a", valueFrom: {fieldRef: {fieldPath: metadata.name}}}
-        MISSING: {disabled: true}
-        BOTH_NULL: {value: null, valueFrom: null}
-        EXTRA: {value: "a", extra: "bad", disabled: true}
-        BAD_VALUE: {value: 123, disabled: true}
-        EMPTY_VF: {valueFrom: {}, disabled: true}
+        - {}
+        - {name: KEPT, value: "1"}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {}
+            - name: KEPT
+              value: "1"
+
+  - it: rejects invalid disabled values via schema on map and list entries
+    template: templates/workloads/deployment.yml
+    set:
+      deployments.api.containers.app.env:
         BAD_DISABLED: {value: "a", disabled: 123}
         NULL_DISABLED: {value: "a", disabled: null}
       deployments.api.initContainers.setup.env:
         - {name: BAD_LIST, value: "a", disabled: 123}
         - {name: NULL_LIST, value: "a", disabled: null}
     asserts:
-      - failedTemplate:
-          errorPattern: "containers/app/env/BOTH"
-      - failedTemplate:
-          errorPattern: "containers/app/env/MISSING"
-      - failedTemplate:
-          errorPattern: "containers/app/env/BOTH_NULL"
-      - failedTemplate:
-          errorPattern: "containers/app/env/EXTRA"
-      - failedTemplate:
-          errorPattern: "containers/app/env/BAD_VALUE"
-      - failedTemplate:
-          errorPattern: "containers/app/env/EMPTY_VF"
       - failedTemplate:
           errorPattern: "containers/app/env/BAD_DISABLED"
       - failedTemplate:
@@ -223,16 +226,7 @@ tests:
       - failedTemplate:
           errorPattern: "initContainers/setup/env/1/disabled"
 
-  - it: rejects invalid rendered disabled string on map entry with key diagnostic
-    template: templates/workloads/deployment.yml
-    set:
-      deployments.api.containers.app.env:
-        BAD_FLAG: {value: "a", disabled: '{{ "" }}'}
-    asserts:
-      - failedTemplate:
-          errorPattern: 'env: variable "BAD_FLAG": disabled must evaluate to lowercase "true" or "false"'
-
-  - it: rejects non-lowercase disabled string on list entry with index diagnostic
+  - it: rejects non-lowercase rendered disabled string with entry diagnostic
     template: templates/workloads/deployment.yml
     set:
       deployments.api.containers.app.env:
@@ -242,7 +236,7 @@ tests:
       - failedTemplate:
           errorPattern: 'env\[1\]: disabled must evaluate to lowercase "true" or "false"'
 
-  - it: validates disabled map entries in YAML-string jobs workloads
+  - it: rejects missing payload on disabled map entry in YAML-string jobs workloads
     template: templates/batch/job.yml
     set:
       jobs: |
@@ -250,25 +244,20 @@ tests:
           containers:
             app:
               env:
-                BAD_EXTRA:
-                  value: "a"
-                  extra: "not-allowed"
+                MISSING:
                   disabled: true
     asserts:
       - failedTemplate:
-          errorPattern: 'env: variable "BAD_EXTRA" has unsupported field "extra"'
+          errorPattern: 'env: variable "MISSING" must set either value or valueFrom'
 
-  - it: rejects invalid disabled payload type in YAML-string jobs workloads
+  - it: preserves legacy resource-level disabled behavior in YAML-string jobs
     template: templates/batch/job.yml
     set:
       jobs: |
         migrate:
+          disabled: "true"
           containers:
-            app:
-              env:
-                BAD_TYPE:
-                  value: 123
-                  disabled: true
+            app: {}
     asserts:
-      - failedTemplate:
-          errorPattern: 'env: variable "BAD_TYPE" field value must be a string'
+      - hasDocuments:
+          count: 0

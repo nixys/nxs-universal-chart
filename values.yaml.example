@@ -250,9 +250,6 @@ daemonSets:
           - name: metrics
             containerPort: 9100
         env:
-          - name: AGENT_MODE
-            value: metrics
-            disabled: false
           - name: DEBUG_METRICS
             value: "true"
             disabled: '{{ eq .Values.generic.environment "production" }}'

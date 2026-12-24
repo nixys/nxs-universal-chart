@@ -526,17 +526,7 @@
     },
     "containerEnv": {
       "anyOf": [
-        {
-          "type": "array",
-          "default": [],
-          "items": {
-            "properties": {
-              "disabled": {
-                "$ref": "#/definitions/conditionalDisabled"
-              }
-            }
-          }
-        },
+        { "$ref": "#/definitions/conditionalItemArray" },
         {
           "type": "object",
           "propertyNames": {
@@ -551,7 +541,10 @@
                 "required": ["value"],
                 "properties": {
                   "value": { "type": "string" },
-                  "valueFrom": { "type": "null" },
+                  "valueFrom": {
+                    "type": "null",
+                    "description": "Allow setting valueFrom to null when switching to value in a same-path values overlay."
+                  },
                   "disabled": { "$ref": "#/definitions/conditionalDisabled" }
                 }
               },
@@ -560,7 +553,10 @@
                 "additionalProperties": false,
                 "required": ["valueFrom"],
                 "properties": {
-                  "value": { "type": "null" },
+                  "value": {
+                    "type": "null",
+                    "description": "Allow setting value to null when switching to valueFrom in a same-path values overlay."
+                  },
                   "valueFrom": { "type": "object", "minProperties": 1 },
                   "disabled": { "$ref": "#/definitions/conditionalDisabled" }
                 }
@@ -792,6 +788,17 @@
             }
           }
         ]
+      }
+    },
+    "conditionalItemArray": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "properties": {
+          "disabled": {
+            "$ref": "#/definitions/conditionalDisabled"
+          }
+        }
       }
     },
     "rawVolumeListOrMap": {
