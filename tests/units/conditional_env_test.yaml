@@ -1,0 +1,263 @@
+suite: conditional env entries
+templates:
+  - templates/workloads/deployment.yml
+  - templates/batch/job.yml
+release:
+  name: cond-env
+
+tests:
+  - it: evaluates static and templated conditions for maps and lists
+    template: templates/workloads/deployment.yml
+    set:
+      featureOn: true
+      featureOff: false
+      deployments.api.containers.app.env:
+        A_EMPTY:
+          value: ""
+        D_REF_ON:
+          valueFrom:
+            secretKeyRef:
+              name: app-creds
+              key: token
+          disabled: " {{ not .Values.featureOn }}\n"
+        E_SKIP_VALUE:
+          value: '{{ required "must not render" .Values.missing }}'
+          disabled: true
+        F_SKIP_REF:
+          valueFrom:
+            secretKeyRef:
+              name: '{{ required "must not render" .Values.missing }}'
+              key: secret
+          disabled: '{{ not .Values.featureOff }}'
+        '{{ required "must not render key" .Values.missing }}':
+          value: "x"
+          disabled: true
+      deployments.api.initContainers.setup.env:
+        - name: FIRST
+          value: "1"
+          disabled: false
+        - name: '{{ required "must not render list name" .Values.missing }}'
+          valueFrom:
+            secretKeyRef:
+              name: '{{ required "must not render list ref" .Values.missing }}'
+              key: k
+          disabled: '{{ not .Values.featureOff }}'
+        - name: LAST
+          value: "2"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: A_EMPTY
+              value: ""
+            - name: D_REF_ON
+              valueFrom:
+                secretKeyRef:
+                  name: app-creds
+                  key: token
+      - equal:
+          path: spec.template.spec.initContainers[0].env
+          value:
+            - name: FIRST
+              value: "1"
+            - name: LAST
+              value: "2"
+
+  - it: composes shared, family, container, and init environments and preserves checksums
+    template: templates/workloads/deployment.yml
+    set:
+      secrets.credentials.data: {TOKEN: example}
+      sharedEnvironment:
+        env:
+          KEEP_SHARED: shared
+          SHARED_OFF:
+            value: default-off
+            disabled: true
+          SHARED_ON:
+            value: default-on
+            disabled: false
+        envsFromSecret:
+          credentials: [TOKEN]
+      deploymentsGeneral:
+        inheritSharedEnvironment: [containers, initContainers]
+        env:
+          FAMILY_ONLY: family
+          SHARED_OFF:
+            value: enabled-by-family
+            disabled: false
+      deployments.api:
+        containers:
+          app:
+            env:
+              SHARED_ON:
+                value: unused
+                disabled: true
+              TOKEN:
+                value: local-disabled
+                disabled: true
+          sidecar:
+            env:
+              - name: KEEP_SHARED
+                value: list-disabled
+                disabled: true
+        initContainers:
+          setup:
+            env:
+              KEEP_SHARED:
+                value: init-disabled
+                disabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef: {name: cond-env-credentials, key: TOKEN}
+            - name: KEEP_SHARED
+              value: shared
+            - name: FAMILY_ONLY
+              value: family
+            - name: SHARED_OFF
+              value: enabled-by-family
+      - equal:
+          path: spec.template.spec.containers[1].env
+          value:
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef: {name: cond-env-credentials, key: TOKEN}
+            - name: KEEP_SHARED
+              value: shared
+            - name: SHARED_ON
+              value: default-on
+            - name: FAMILY_ONLY
+              value: family
+            - name: SHARED_OFF
+              value: enabled-by-family
+      - equal:
+          path: spec.template.spec.initContainers[0].env
+          value:
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef: {name: cond-env-credentials, key: TOKEN}
+            - name: SHARED_ON
+              value: default-on
+      - exists:
+          path: spec.template.metadata.annotations["checksum/secret-credentials"]
+
+  - it: filters disabled entries in sharedEnvironment list form
+    template: templates/workloads/deployment.yml
+    set:
+      sharedEnvironment.env:
+        - name: SHARED_KEEP
+          value: "1"
+          disabled: false
+        - name: SHARED_DROP
+          value: "2"
+          disabled: true
+      deploymentsGeneral.inheritSharedEnvironment: [containers]
+      deployments.api.containers.app: {}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: SHARED_KEEP
+              value: "1"
+
+  - it: omits env when all map and list entries are disabled
+    template: templates/workloads/deployment.yml
+    set:
+      deploymentsGeneral.env:
+        FAM_OFF: {value: "1", disabled: true}
+      deployments.api.containers.app.env:
+        APP_OFF: {value: "2", disabled: true}
+      deployments.api.initContainers.setup.env:
+        - {name: INIT_OFF, value: "3", disabled: true}
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env
+      - notExists:
+          path: spec.template.spec.initContainers[0].env
+
+  - it: supports same-path multi-file overlays switching payloads and re-enabling disabled
+    template: templates/workloads/deployment.yml
+    values:
+      - values/conditional_env_base.values.yaml
+      - values/conditional_env_overlay.values.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - name: SWITCH_TO_REF
+              valueFrom:
+                secretKeyRef: {name: prod-creds, key: token}
+            - name: SWITCH_TO_VALUE
+              value: standalone
+
+  - it: preserves list items without a disabled key including empty objects
+    template: templates/workloads/deployment.yml
+    set:
+      deployments.api.containers.app.env:
+        - {}
+        - {name: KEPT, value: "1"}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {}
+            - name: KEPT
+              value: "1"
+
+  - it: rejects invalid disabled values via schema on map and list entries
+    template: templates/workloads/deployment.yml
+    set:
+      deployments.api.containers.app.env:
+        BAD_DISABLED: {value: "a", disabled: 123}
+        NULL_DISABLED: {value: "a", disabled: null}
+      deployments.api.initContainers.setup.env:
+        - {name: BAD_LIST, value: "a", disabled: 123}
+        - {name: NULL_LIST, value: "a", disabled: null}
+    asserts:
+      - failedTemplate:
+          errorPattern: "containers/app/env/BAD_DISABLED"
+      - failedTemplate:
+          errorPattern: "containers/app/env/NULL_DISABLED"
+      - failedTemplate:
+          errorPattern: "initContainers/setup/env/0/disabled"
+      - failedTemplate:
+          errorPattern: "initContainers/setup/env/1/disabled"
+
+  - it: rejects non-lowercase rendered disabled string with entry diagnostic
+    template: templates/workloads/deployment.yml
+    set:
+      deployments.api.containers.app.env:
+        - {name: OK, value: "1"}
+        - {name: BAD, value: "2", disabled: "TRUE"}
+    asserts:
+      - failedTemplate:
+          errorPattern: 'env\[1\]: disabled must evaluate to lowercase "true" or "false"'
+
+  - it: rejects missing payload on disabled map entry in YAML-string jobs workloads
+    template: templates/batch/job.yml
+    set:
+      jobs: |
+        migrate:
+          containers:
+            app:
+              env:
+                MISSING:
+                  disabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: 'env: variable "MISSING" must set either value or valueFrom'
+
+  - it: preserves legacy resource-level disabled behavior in YAML-string jobs
+    template: templates/batch/job.yml
+    set:
+      jobs: |
+        migrate:
+          disabled: "true"
+          containers:
+            app: {}
+    asserts:
+      - hasDocuments:
+          count: 0

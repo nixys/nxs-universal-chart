@@ -204,6 +204,9 @@ deployments:
           - secret-envs
         env:
           RUNTIME_ENV: '{{ .Values.generic.environment }}'
+          TRACING_ENABLED:
+            value: "true"
+            disabled: '{{ ne .Values.generic.environment "production" }}'
         volumeMounts:
           - name: app-settings
             mountPath: /etc/app
@@ -246,6 +249,10 @@ daemonSets:
         ports:
           - name: metrics
             containerPort: 9100
+        env:
+          - name: DEBUG_METRICS
+            value: "true"
+            disabled: '{{ eq .Values.generic.environment "production" }}'
 
 pods:
   toolbox:

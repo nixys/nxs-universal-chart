@@ -70,8 +70,18 @@ tests:
         EMPTY_OBJECT: {}
         EMPTY_VALUE_FROM:
           valueFrom: {}
-        VALUE_OBJECT:
+        DISABLED_ONLY:
+          disabled: true
+        BOTH_NULL:
+          value: null
+          valueFrom: null
+        EXTRA:
           value: a
+          extra: bad
+          disabled: true
+        BAD_VALUE:
+          value: 123
+          disabled: true
         BOTH:
           value: a
           valueFrom:
@@ -87,7 +97,13 @@ tests:
       - failedTemplate:
           errorPattern: "containers/api/env/EMPTY_VALUE_FROM"
       - failedTemplate:
-          errorPattern: "containers/api/env/VALUE_OBJECT"
+          errorPattern: "containers/api/env/DISABLED_ONLY"
+      - failedTemplate:
+          errorPattern: "containers/api/env/BOTH_NULL"
+      - failedTemplate:
+          errorPattern: "containers/api/env/EXTRA"
+      - failedTemplate:
+          errorPattern: "containers/api/env/BAD_VALUE"
       - failedTemplate:
           errorPattern: "containers/api/env/BOTH"
 
