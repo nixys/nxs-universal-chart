@@ -160,17 +160,7 @@
         },
         "volumes": {
           "anyOf": [
-            {
-              "type": "array",
-              "default": [],
-              "items": {
-                "properties": {
-                  "disabled": {
-                    "$ref": "#/definitions/conditionalDisabled"
-                  }
-                }
-              }
-            },
+            { "$ref": "#/definitions/conditionalItemArray" },
             { "$ref": "#/definitions/typedVolumeMap" }
           ]
         },
@@ -785,19 +775,20 @@
         ]
       }
     },
+    "conditionalItemArray": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "properties": {
+          "disabled": {
+            "$ref": "#/definitions/conditionalDisabled"
+          }
+        }
+      }
+    },
     "rawVolumeListOrMap": {
       "anyOf": [
-        {
-          "type": "array",
-          "default": [],
-          "items": {
-            "properties": {
-              "disabled": {
-                "$ref": "#/definitions/conditionalDisabled"
-              }
-            }
-          }
-        },
+        { "$ref": "#/definitions/conditionalItemArray" },
         {
           "type": "object",
           "propertyNames": { "$ref": "#/definitions/nonEmptyString" },
@@ -813,17 +804,7 @@
     },
     "volumeMountListOrMap": {
       "anyOf": [
-        {
-          "type": "array",
-          "default": [],
-          "items": {
-            "properties": {
-              "disabled": {
-                "$ref": "#/definitions/conditionalDisabled"
-              }
-            }
-          }
-        },
+        { "$ref": "#/definitions/conditionalItemArray" },
         {
           "type": "object",
           "propertyNames": { "$ref": "#/definitions/nonEmptyString" },

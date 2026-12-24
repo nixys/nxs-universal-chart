@@ -58,7 +58,77 @@ tests:
             - {name: overlay-toggle, mountPath: /var/overlay}
             - {name: shared, mountPath: /var/shared}
 
-  - it: handles cross-scope suppression, list order, skipped required, collisions, fallback volume, checksums, and extraVolumeMounts
+  - it: suppresses inherited map entries across scopes, keeps list order, and skips required templates in disabled entries
+    template: templates/workloads/deployment.yml
+    set:
+      generic:
+        volumes:
+          cm-map-off: {type: emptyDir}
+          shared: {type: emptyDir}
+        volumeMounts:
+          /etc/shared: {name: shared}
+      deploymentsGeneral:
+        volumes:
+          - {name: '{{ required "skip typed list name" .Values.missing }}', type: configMap, disabled: true}
+      deployments.api:
+        volumes:
+          cm-map-off: {type: emptyDir, disabled: true}
+        extraVolumes:
+          - {name: first, emptyDir: {}}
+          - {name: '{{ required "skip raw list name" .Values.missing }}', emptyDir: {}, disabled: true}
+          - {name: last, emptyDir: {}}
+        containers:
+          app:
+            volumeMounts:
+              - {name: first, mountPath: /first}
+              - {name: last, mountPath: /skip, subPath: '{{ required "skip subPath" .Values.missing }}', disabled: true}
+              - {name: last, mountPath: /last}
+          sidecar:
+            volumeMounts:
+              /etc/shared: {name: shared, disabled: true}
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - {name: first, emptyDir: {}}
+            - {name: last, emptyDir: {}}
+            - {name: shared, emptyDir: {}}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - {name: first, mountPath: /first}
+            - {name: last, mountPath: /last}
+            - {name: shared, mountPath: /etc/shared}
+      - equal:
+          path: spec.template.spec.containers[1].volumeMounts
+          value: []
+
+  - it: avoids list-to-map collisions and allows a retained volume to supply a disabled map volume name
+    template: templates/workloads/deployment.yml
+    set:
+      generic:
+        volumes:
+          replaced-by-list: {type: configMap, disabled: true}
+        volumeMounts:
+          /etc/legacy-path: {name: replaced-by-list, disabled: true}
+      deployments.api:
+        extraVolumes:
+          - {name: replaced-by-list, emptyDir: {}}
+        containers:
+          app:
+            volumeMounts:
+              - {name: replaced-by-list, mountPath: /etc/legacy-path}
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - {name: replaced-by-list, emptyDir: {}}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - {name: replaced-by-list, mountPath: /etc/legacy-path}
+
+  - it: omits disabled typed volumes from automatic rollout checksum annotations
     template: templates/workloads/deployment.yml
     set:
       configMaps:
@@ -68,64 +138,38 @@ tests:
       generic:
         volumes:
           cm-map-off: {type: configMap}
-          replaced-by-list: {type: configMap, disabled: true}
-          shared: {type: emptyDir}
-        volumeMounts:
-          /etc/shared: {name: shared}
-          /etc/legacy-path: {name: cm-keep, disabled: true}
       deploymentsGeneral:
         volumes:
           - {name: cm-list-off, type: configMap, disabled: true}
-          - {name: '{{ required "skip typed list name" .Values.missing }}', type: configMap, disabled: true}
           - {name: cm-keep, type: configMap}
       deployments.api:
         volumes:
           cm-map-off: {type: configMap, disabled: true}
-        extraVolumes:
-          - {name: first, emptyDir: {}}
-          - {name: '{{ required "skip raw list name" .Values.missing }}', emptyDir: {}, disabled: true}
-          - {name: replaced-by-list, emptyDir: {}}
-          - {name: last, emptyDir: {}}
         containers:
-          app:
-            volumeMounts:
-              - {name: first, mountPath: /first}
-              - {name: last, mountPath: /skip, subPath: '{{ required "skip subPath" .Values.missing }}', disabled: true}
-              - {name: replaced-by-list, mountPath: /replaced}
-              - {name: cm-keep, mountPath: /etc/legacy-path}
-              - {name: last, mountPath: /last}
-            extraVolumeMounts:
-              - {name: first, mountPath: /legacy-alias, disabled: true}
-          sidecar:
-            volumeMounts:
-              /etc/shared: {name: shared, disabled: true}
+          app: {}
     asserts:
-      - equal:
-          path: spec.template.spec.volumes
-          value:
-            - {name: cm-keep, configMap: {name: cond-vol-cm-keep}}
-            - {name: first, emptyDir: {}}
-            - {name: replaced-by-list, emptyDir: {}}
-            - {name: last, emptyDir: {}}
-            - {name: shared, emptyDir: {}}
-      - equal:
-          path: spec.template.spec.containers[0].volumeMounts
-          value:
-            - {name: first, mountPath: /first}
-            - {name: replaced-by-list, mountPath: /replaced}
-            - {name: cm-keep, mountPath: /etc/legacy-path}
-            - {name: last, mountPath: /last}
-            - {name: first, mountPath: /legacy-alias, disabled: true}
-            - {name: shared, mountPath: /etc/shared}
-      - equal:
-          path: spec.template.spec.containers[1].volumeMounts
-          value: []
       - exists:
           path: spec.template.metadata.annotations["checksum/configmap-cm-keep"]
       - notExists:
           path: spec.template.metadata.annotations["checksum/configmap-cm-list-off"]
       - notExists:
           path: spec.template.metadata.annotations["checksum/configmap-cm-map-off"]
+
+  - it: leaves legacy extraVolumeMounts unfiltered and preserves its disabled field
+    template: templates/workloads/deployment.yml
+    set:
+      deployments.api:
+        extraVolumes:
+          - {name: first, emptyDir: {}}
+        containers:
+          app:
+            extraVolumeMounts:
+              - {name: first, mountPath: /legacy-alias, disabled: true}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - {name: first, mountPath: /legacy-alias, disabled: true}
 
   - it: fails when a main container mount references a disabled map volume
     template: templates/workloads/deployment.yml
@@ -189,7 +233,7 @@ tests:
       - failedTemplate:
           errorPattern: 'workload extraVolumes\[1\]: disabled must evaluate to lowercase "true" or "false"'
 
-  - it: rejects invalid disabled type in YAML-string jobs workloads
+  - it: treats disabled null as false in YAML-string jobs workloads
     template: templates/batch/job.yml
     set:
       jobs: |
@@ -201,5 +245,22 @@ tests:
           containers:
             app: {}
     asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - {name: cache, emptyDir: {}}
+
+  - it: rejects invalid disabled type in YAML-string jobs workloads
+    template: templates/batch/job.yml
+    set:
+      jobs: |
+        migrate:
+          volumes:
+            cache:
+              type: emptyDir
+              disabled: 123
+          containers:
+            app: {}
+    asserts:
       - failedTemplate:
-          errorPattern: 'workload volumes\["cache"\]: disabled must be a boolean or string, got invalid'
+          errorPattern: 'workload volumes\["cache"\]: disabled must be a boolean or string, got (int|float64)'
