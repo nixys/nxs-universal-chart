@@ -1,0 +1,10 @@
+kerberos:
+  enabled: true
+
+generic:
+  volumes:
+    overlay-toggle:
+      disabled: false
+  volumeMounts:
+    /var/overlay:
+      disabled: false

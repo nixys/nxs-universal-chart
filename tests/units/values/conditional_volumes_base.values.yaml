@@ -1,0 +1,47 @@
+kerberos:
+  enabled: false
+
+generic:
+  volumes:
+    kerberos-typed:
+      type: configMap
+      disabled: '{{ not .Values.kerberos.enabled }}'
+    overlay-toggle:
+      type: emptyDir
+      disabled: true
+    shared:
+      type: emptyDir
+  extraVolumes:
+    - name: kerberos-keytab
+      disabled: '{{ not .Values.kerberos.enabled }}'
+      secret:
+        secretName: kerberos-keytab-example
+        items:
+          - key: keytab
+            path: keytab
+    - name: unrelated
+      emptyDir: {}
+  volumeMounts:
+    /etc/keytab:
+      disabled: '{{ not .Values.kerberos.enabled }}'
+      name: kerberos-keytab
+      subPath: keytab
+      readOnly: true
+    /etc/kerberos:
+      disabled: '{{ not .Values.kerberos.enabled }}'
+      name: kerberos-typed
+      readOnly: true
+    /var/overlay:
+      disabled: true
+      name: overlay-toggle
+    /var/shared:
+      name: shared
+
+deployments:
+  api:
+    initContainers:
+      setup:
+        image: busybox
+    containers:
+      app:
+        image: nginx

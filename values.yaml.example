@@ -59,9 +59,16 @@ generic:
     /opt/shared:
       name: shared-config
       readOnly: true
+    /var/cache/debug:
+      name: debug-cache
+      disabled: '{{ eq .Values.generic.environment "production" }}'
   volumes:
     shared-config:
       type: configMap
+  extraVolumes:
+    - name: debug-cache
+      disabled: '{{ eq .Values.generic.environment "production" }}'
+      emptyDir: {}
 
 envs:
   APP_MODE: '{{ .Values.generic.environment }}'

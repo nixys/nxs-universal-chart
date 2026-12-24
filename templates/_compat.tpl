@@ -633,7 +633,22 @@ Resolve container image reference: `<image>:<tag>` with both parts coerced to st
 
 {{- define "helpers.resources.isEnabled" -}}
 {{- $value := .value | default dict -}}
-{{- if and $value (not ($value.disabled | default false)) -}}true{{- else -}}false{{- end -}}
+{{- if not .context -}}
+  {{- if and $value (not ($value.disabled | default false)) }}true{{ else }}false{{ end -}}
+{{- else -}}
+  {{- $entry := .entry | default "resource" -}}
+  {{- $disabled := $value.disabled -}}
+  {{- if kindIs "string" $disabled -}}
+    {{- $disabled = include "helpers.tplvalues.render" (dict "value" $disabled "context" .context) | trim -}}
+    {{- if not (has $disabled (list "true" "false")) -}}
+      {{- fail (printf "%s: disabled must evaluate to lowercase \"true\" or \"false\", got %q" $entry $disabled) -}}
+    {{- end -}}
+    {{- $disabled = eq $disabled "true" -}}
+  {{- else if not (or (kindIs "invalid" $disabled) (kindIs "bool" $disabled)) -}}
+    {{- fail (printf "%s: disabled must be a boolean or string, got %s" $entry (kindOf $disabled)) -}}
+  {{- end -}}
+  {{- if and $value (not $disabled) }}true{{ else }}false{{ end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -761,14 +776,10 @@ Returns "true" when an enabled entry in .Values.hpas targets the given workload
   {{- end -}}
   {{- end -}}
 {{- end -}}
-{{- /* Collect referenced names from workload, general and generic volumes */ -}}
-{{- $volumes := list -}}
-{{- range $scope := list $value $general $ctx.Values.generic -}}
-  {{- if kindIs "slice" $scope.volumes -}}
-    {{- $volumes = concat $volumes $scope.volumes -}}
-  {{- end -}}
-{{- end -}}
-{{- range $volume := (include "helpers.volumes.resolveMaps" (dict "scopes" (list $ctx.Values.generic $general $value) "fields" (list "volumes" "extraVolumes") "identity" "name") | fromJson) -}}
+{{- /* Collect referenced names from retained workload, general and generic typed volumes */ -}}
+{{- $resolvedVolumes := include "helpers.volumes.resolve" (dict "value" $value "general" $general "context" $ctx) | fromJson -}}
+{{- $volumes := $resolvedVolumes.volumes | default list -}}
+{{- range $volume := $resolvedVolumes.entries -}}
   {{- if eq $volume.field "volumes" -}}
     {{- $volumes = append $volumes $volume.entry -}}
   {{- end -}}
@@ -1018,14 +1029,27 @@ imagePullSecrets:
 {{- end -}}
 {{- end -}}
 
-{{- /* Resolve maps from generic to family to workload or container. Lists are handled separately. */ -}}
+{{- define "helpers.volumes.filterList" -}}
+{{- $items := list -}}
+{{- range $i, $item := .items -}}
+  {{- if kindIs "map" $item -}}
+    {{- $path := printf "%s[%d]" $.prefix $i -}}
+    {{- if eq "true" (include "helpers.resources.isEnabled" (dict "value" $item "context" $.context "entry" $path)) -}}
+      {{- $items = append $items (omit $item "disabled") -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $items = append $items $item -}}
+  {{- end -}}
+{{- end -}}
+{{- toJson (dict "items" $items) -}}
+{{- end -}}
+
+{{- /* Resolve maps from least to most specific scope (input order: most to least specific), then filter disabled entries. */ -}}
 {{- define "helpers.volumes.resolveMaps" -}}
 {{- $entries := dict -}}
-{{- $scopeNames := list "generic" "workload family" "workload" -}}
-{{- if eq .identity "mountPath" -}}
-  {{- $scopeNames = list "generic" "workload family" "container" -}}
-{{- end -}}
-{{- range $index, $scope := .scopes -}}
+{{- $scopes := reverse .scopes -}}
+{{- $scopeNames := reverse .scopeNames -}}
+{{- range $index, $scope := $scopes -}}
   {{- $seen := dict -}}
   {{- range $field := $.fields -}}
     {{- $map := get $scope $field -}}
@@ -1043,13 +1067,19 @@ imagePullSecrets:
             {{- fail (printf "%s: %s must match the map key" $path $.identity) -}}
           {{- end -}}
           {{- $entry = set (deepCopy $entry) $.identity $key -}}
-          {{- $_ := set $entries $key (dict "field" $field "entry" $entry) -}}
+          {{- $_ := set $entries $key (dict "field" $field "entry" $entry "path" $path) -}}
         {{- end -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
-{{- toJson $entries -}}
+{{- $retained := dict -}}
+{{- range $key, $item := $entries -}}
+  {{- if eq "true" (include "helpers.resources.isEnabled" (dict "value" $item.entry "context" $.context "entry" $item.path)) -}}
+    {{- $_ := set $retained $key (dict "field" $item.field "entry" (omit $item.entry "disabled")) -}}
+  {{- end -}}
+{{- end -}}
+{{- toJson $retained -}}
 {{- end -}}
 
 {{- define "helpers.volumes.renderResolved" -}}
@@ -1078,35 +1108,60 @@ imagePullSecrets:
 {{- if $parts }}{{ join "\n" $parts }}{{ else }}[]{{ end -}}
 {{- end -}}
 
+{{- /* Resolve and filter pod volumes across scopes. Returns JSON {volumes, extraVolumes, entries}. */ -}}
+{{- define "helpers.volumes.resolve" -}}
+{{- $ctx := .context -}}
+{{- $scopes := list (.value | default dict) (.general | default dict) $ctx.Values.generic -}}
+{{- $scopeNames := list "workload" "workload family" "generic" -}}
+{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" $scopes "scopeNames" $scopeNames "fields" (list "volumes" "extraVolumes") "identity" "name" "context" $ctx) | fromJson -}}
+{{- $result := dict "entries" $entries -}}
+{{- range $field := list "volumes" "extraVolumes" -}}
+  {{- $retained := list -}}
+  {{- range $idx, $scope := $scopes -}}
+    {{- $raw := get $scope $field -}}
+    {{- if and (kindIs "slice" $raw) $raw -}}
+      {{- $filtered := include "helpers.volumes.filterList" (dict "items" $raw "context" $ctx "prefix" (printf "%s %s" (index $scopeNames $idx) $field)) | fromJson -}}
+      {{- $retained = concat $retained ($filtered.items | default list) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $_ := set $result $field $retained -}}
+{{- end -}}
+{{- toJson $result -}}
+{{- end -}}
+
 {{- define "helpers.volumes.renderVolume" -}}
-{{- $scopes := list (.value | default dict) (.general | default dict) .context.Values.generic -}}
-{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" (reverse $scopes) "fields" (list "volumes" "extraVolumes") "identity" "name") | fromJson -}}
+{{- $resolved := include "helpers.volumes.resolve" . | fromJson -}}
 {{- $parts := list -}}
-{{- range $scopes -}}
-  {{- if and (kindIs "slice" .volumes) .volumes -}}
-    {{- $parts = append $parts (include "helpers.volumes.typed" (dict "volumes" .volumes "context" $.context) | trimPrefix "\n") -}}
-  {{- end -}}
+{{- with $resolved.volumes -}}
+  {{- $typed := include "helpers.volumes.typed" (dict "volumes" . "context" $.context) | trimPrefix "\n" -}}
+  {{- if $typed -}}{{- $parts = append $parts $typed -}}{{- end -}}
 {{- end -}}
-{{- range $scopes -}}
-  {{- if and (kindIs "slice" .extraVolumes) .extraVolumes -}}
-    {{- $parts = append $parts (include "helpers.tplvalues.render" (dict "value" .extraVolumes "context" $.context)) -}}
-  {{- end -}}
+{{- with $resolved.extraVolumes -}}
+  {{- $raw := include "helpers.tplvalues.render" (dict "value" . "context" $.context) -}}
+  {{- if $raw -}}{{- $parts = append $parts $raw -}}{{- end -}}
 {{- end -}}
-{{- include "helpers.volumes.renderResolved" (dict "entries" $entries "listParts" $parts "identity" "name" "kind" "volume" "context" .context) -}}
+{{- include "helpers.volumes.renderResolved" (dict "entries" $resolved.entries "listParts" $parts "identity" "name" "kind" "volume" "context" .context) -}}
 {{- end -}}
 
 {{- define "helpers.volumes.renderVolumeMounts" -}}
-{{- $scopes := list (.value | default dict) (.general | default dict) .context.Values.generic -}}
-{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" (reverse $scopes) "fields" (list "volumeMounts") "identity" "mountPath") | fromJson -}}
+{{- $ctx := .context -}}
+{{- $scopes := list (.value | default dict) (.general | default dict) $ctx.Values.generic -}}
+{{- $scopeNames := list "container" "workload family" "generic" -}}
+{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" $scopes "scopeNames" $scopeNames "fields" (list "volumeMounts") "identity" "mountPath" "context" $ctx) | fromJson -}}
 {{- $parts := list -}}
-{{- range $scopes -}}
-  {{- range $mounts := list .volumeMounts .extraVolumeMounts -}}
+{{- range $idx, $scope := $scopes -}}
+  {{- range $field := list "volumeMounts" "extraVolumeMounts" -}}
+    {{- $mounts := get $scope $field -}}
     {{- if and (kindIs "slice" $mounts) $mounts -}}
-      {{- $parts = append $parts (include "helpers.tplvalues.render" (dict "value" $mounts "context" $.context)) -}}
+      {{- $filtered := include "helpers.volumes.filterList" (dict "items" $mounts "context" $ctx "prefix" (printf "%s %s" (index $scopeNames $idx) $field)) | fromJson -}}
+      {{- with $filtered.items -}}
+        {{- $rendered := include "helpers.tplvalues.render" (dict "value" . "context" $ctx) -}}
+        {{- if $rendered -}}{{- $parts = append $parts $rendered -}}{{- end -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
-{{- include "helpers.volumes.renderResolved" (dict "entries" $entries "listParts" $parts "identity" "mountPath" "kind" "volumeMount" "context" .context) -}}
+{{- include "helpers.volumes.renderResolved" (dict "entries" $entries "listParts" $parts "identity" "mountPath" "kind" "volumeMount" "context" $ctx) -}}
 {{- end -}}
 
 {{- define "helpers.pod" -}}
