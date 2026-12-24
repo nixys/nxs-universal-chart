@@ -633,27 +633,22 @@ Resolve container image reference: `<image>:<tag>` with both parts coerced to st
 
 {{- define "helpers.resources.isEnabled" -}}
 {{- $value := .value | default dict -}}
-{{- $enabled := false -}}
-{{- if $value -}}
-  {{- $val := false -}}
-  {{- if hasKey $value "disabled" }}{{- $val = get $value "disabled" -}}{{- end -}}
-  {{- if kindIs "invalid" $val -}}
-    {{- $val = false -}}
-  {{- else if kindIs "string" $val -}}
-    {{- if not .context -}}
-      {{- fail (printf "%s: disabled must be a boolean, got string" (.entry | default "resource")) -}}
+{{- if not .context -}}
+  {{- if and $value (not ($value.disabled | default false)) }}true{{ else }}false{{ end -}}
+{{- else -}}
+  {{- $entry := .entry | default "resource" -}}
+  {{- $disabled := $value.disabled -}}
+  {{- if kindIs "string" $disabled -}}
+    {{- $disabled = include "helpers.tplvalues.render" (dict "value" $disabled "context" .context) | trim -}}
+    {{- if not (has $disabled (list "true" "false")) -}}
+      {{- fail (printf "%s: disabled must evaluate to lowercase \"true\" or \"false\", got %q" $entry $disabled) -}}
     {{- end -}}
-    {{- $val = include "helpers.tplvalues.render" (dict "value" $val "context" .context) | trim -}}
-    {{- if not (has $val (list "true" "false")) -}}
-      {{- fail (printf "%s: disabled must evaluate to lowercase \"true\" or \"false\", got %q" (.entry | default "resource") $val) -}}
-    {{- end -}}
-    {{- $val = eq $val "true" -}}
-  {{- else if not (kindIs "bool" $val) -}}
-    {{- fail (printf "%s: disabled must be a boolean or string, got %s" (.entry | default "resource") (kindOf $val)) -}}
+    {{- $disabled = eq $disabled "true" -}}
+  {{- else if not (or (kindIs "invalid" $disabled) (kindIs "bool" $disabled)) -}}
+    {{- fail (printf "%s: disabled must be a boolean or string, got %s" $entry (kindOf $disabled)) -}}
   {{- end -}}
-  {{- $enabled = not $val -}}
+  {{- if and $value (not $disabled) }}true{{ else }}false{{ end -}}
 {{- end -}}
-{{- $enabled -}}
 {{- end -}}
 
 {{/*
@@ -1036,32 +1031,31 @@ imagePullSecrets:
 
 {{- define "helpers.volumes.filterList" -}}
 {{- $items := list -}}
-{{- $dropped := list -}}
 {{- range $i, $item := .items -}}
   {{- if kindIs "map" $item -}}
     {{- $path := printf "%s[%d]" $.prefix $i -}}
     {{- if eq "true" (include "helpers.resources.isEnabled" (dict "value" $item "context" $.context "entry" $path)) -}}
       {{- $items = append $items (omit $item "disabled") -}}
-    {{- else -}}
-      {{- $dropped = append $dropped $item -}}
     {{- end -}}
   {{- else -}}
     {{- $items = append $items $item -}}
   {{- end -}}
 {{- end -}}
-{{- toJson (dict "items" $items "dropped" $dropped) -}}
+{{- toJson (dict "items" $items) -}}
 {{- end -}}
 
-{{- /* Resolve maps from generic to family to workload or container, then filter disabled entries. */ -}}
+{{- /* Resolve maps from least to most specific scope (input order: most to least specific), then filter disabled entries. */ -}}
 {{- define "helpers.volumes.resolveMaps" -}}
 {{- $entries := dict -}}
-{{- range $index, $scope := .scopes -}}
+{{- $scopes := reverse .scopes -}}
+{{- $scopeNames := reverse .scopeNames -}}
+{{- range $index, $scope := $scopes -}}
   {{- $seen := dict -}}
   {{- range $field := $.fields -}}
     {{- $map := get $scope $field -}}
     {{- if kindIs "map" $map -}}
       {{- range $key, $entry := $map -}}
-        {{- $path := printf "%s %s[%q]" (index $.scopeNames $index) $field $key -}}
+        {{- $path := printf "%s %s[%q]" (index $scopeNames $index) $field $key -}}
         {{- if hasKey $seen $key -}}
           {{- fail (printf "%s duplicates %s" $path (get $seen $key)) -}}
         {{- end -}}
@@ -1080,15 +1074,12 @@ imagePullSecrets:
   {{- end -}}
 {{- end -}}
 {{- $retained := dict -}}
-{{- $disabledNames := dict -}}
 {{- range $key, $item := $entries -}}
   {{- if eq "true" (include "helpers.resources.isEnabled" (dict "value" $item.entry "context" $.context "entry" $item.path)) -}}
     {{- $_ := set $retained $key (dict "field" $item.field "entry" (omit $item.entry "disabled")) -}}
-  {{- else -}}
-    {{- $_ := set $disabledNames $key true -}}
   {{- end -}}
 {{- end -}}
-{{- toJson (dict "entries" $retained "disabledNames" $disabledNames) -}}
+{{- toJson $retained -}}
 {{- end -}}
 
 {{- define "helpers.volumes.renderResolved" -}}
@@ -1117,15 +1108,13 @@ imagePullSecrets:
 {{- if $parts }}{{ join "\n" $parts }}{{ else }}[]{{ end -}}
 {{- end -}}
 
-{{- /* Resolve and filter pod volumes across scopes. Returns JSON {volumes, extraVolumes, entries, disabledNames}. */ -}}
+{{- /* Resolve and filter pod volumes across scopes. Returns JSON {volumes, extraVolumes, entries}. */ -}}
 {{- define "helpers.volumes.resolve" -}}
 {{- $ctx := .context -}}
 {{- $scopes := list (.value | default dict) (.general | default dict) $ctx.Values.generic -}}
 {{- $scopeNames := list "workload" "workload family" "generic" -}}
-{{- $maps := include "helpers.volumes.resolveMaps" (dict "scopes" (reverse $scopes) "scopeNames" (reverse $scopeNames) "fields" (list "volumes" "extraVolumes") "identity" "name" "context" $ctx) | fromJson -}}
-{{- $disabledNames := dict -}}
-{{- $_ := merge $disabledNames ($maps.disabledNames | default dict) -}}
-{{- $lists := dict "volumes" (list) "extraVolumes" (list) -}}
+{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" $scopes "scopeNames" $scopeNames "fields" (list "volumes" "extraVolumes") "identity" "name" "context" $ctx) | fromJson -}}
+{{- $result := dict "entries" $entries -}}
 {{- range $field := list "volumes" "extraVolumes" -}}
   {{- $retained := list -}}
   {{- range $idx, $scope := $scopes -}}
@@ -1133,30 +1122,14 @@ imagePullSecrets:
     {{- if and (kindIs "slice" $raw) $raw -}}
       {{- $filtered := include "helpers.volumes.filterList" (dict "items" $raw "context" $ctx "prefix" (printf "%s %s" (index $scopeNames $idx) $field)) | fromJson -}}
       {{- $retained = concat $retained ($filtered.items | default list) -}}
-      {{- range $dropped := ($filtered.dropped | default list) -}}
-        {{- $volName := get $dropped "name" | default "" | toString -}}
-        {{- if $volName -}}{{- $_ := set $disabledNames $volName true -}}{{- end -}}
-      {{- end -}}
     {{- end -}}
   {{- end -}}
-  {{- $_ := set $lists $field $retained -}}
+  {{- $_ := set $result $field $retained -}}
 {{- end -}}
-{{- toJson (dict "volumes" $lists.volumes "extraVolumes" $lists.extraVolumes "entries" $maps.entries "disabledNames" $disabledNames) -}}
-{{- end -}}
-
-{{- define "helpers.volumes.validateMountRefs" -}}
-{{- range $mount := (fromYamlArray .mountsYaml | default list) -}}
-  {{- if kindIs "map" $mount -}}
-    {{- $volName := get $mount "name" | default "" | toString -}}
-    {{- if and $volName (hasKey $.disabledNames $volName) (not (hasKey $.retainedNames $volName)) -}}
-      {{- $mountPath := get $mount "mountPath" | default "" | toString -}}
-      {{- fail (printf "workload %q container %q: volumeMount %q references volume %q which was disabled" $.workload $.container $mountPath $volName) -}}
-    {{- end -}}
-  {{- end -}}
-{{- end -}}
+{{- toJson $result -}}
 {{- end -}}
 
-{{- define "helpers.volumes.renderPodVolumes" -}}
+{{- define "helpers.volumes.renderVolume" -}}
 {{- $resolved := include "helpers.volumes.resolve" . | fromJson -}}
 {{- $parts := list -}}
 {{- with $resolved.volumes -}}
@@ -1167,42 +1140,28 @@ imagePullSecrets:
   {{- $raw := include "helpers.tplvalues.render" (dict "value" . "context" $.context) -}}
   {{- if $raw -}}{{- $parts = append $parts $raw -}}{{- end -}}
 {{- end -}}
-{{- $yaml := include "helpers.volumes.renderResolved" (dict "entries" $resolved.entries "listParts" $parts "identity" "name" "kind" "volume" "context" .context) -}}
-{{- $retainedNames := dict -}}
-{{- if $resolved.disabledNames -}}
-  {{- range $vol := (fromYamlArray $yaml | default list) -}}
-    {{- if kindIs "map" $vol -}}
-      {{- $volName := get $vol "name" | default "" | toString -}}
-      {{- if $volName -}}{{- $_ := set $retainedNames $volName true -}}{{- end -}}
-    {{- end -}}
-  {{- end -}}
-{{- end -}}
-{{- toJson (dict "yaml" $yaml "disabledNames" $resolved.disabledNames "retainedNames" $retainedNames) -}}
+{{- include "helpers.volumes.renderResolved" (dict "entries" $resolved.entries "listParts" $parts "identity" "name" "kind" "volume" "context" .context) -}}
 {{- end -}}
 
 {{- define "helpers.volumes.renderVolumeMounts" -}}
 {{- $ctx := .context -}}
 {{- $scopes := list (.value | default dict) (.general | default dict) $ctx.Values.generic -}}
 {{- $scopeNames := list "container" "workload family" "generic" -}}
-{{- $maps := include "helpers.volumes.resolveMaps" (dict "scopes" (reverse $scopes) "scopeNames" (reverse $scopeNames) "fields" (list "volumeMounts") "identity" "mountPath" "context" $ctx) | fromJson -}}
+{{- $entries := include "helpers.volumes.resolveMaps" (dict "scopes" $scopes "scopeNames" $scopeNames "fields" (list "volumeMounts") "identity" "mountPath" "context" $ctx) | fromJson -}}
 {{- $parts := list -}}
 {{- range $idx, $scope := $scopes -}}
-  {{- if and (kindIs "slice" $scope.volumeMounts) $scope.volumeMounts -}}
-    {{- $filtered := include "helpers.volumes.filterList" (dict "items" $scope.volumeMounts "context" $ctx "prefix" (printf "%s volumeMounts" (index $scopeNames $idx))) | fromJson -}}
-    {{- with $filtered.items -}}
-      {{- $rendered := include "helpers.tplvalues.render" (dict "value" . "context" $ctx) -}}
-      {{- if $rendered -}}{{- $parts = append $parts $rendered -}}{{- end -}}
+  {{- range $field := list "volumeMounts" "extraVolumeMounts" -}}
+    {{- $mounts := get $scope $field -}}
+    {{- if and (kindIs "slice" $mounts) $mounts -}}
+      {{- $filtered := include "helpers.volumes.filterList" (dict "items" $mounts "context" $ctx "prefix" (printf "%s %s" (index $scopeNames $idx) $field)) | fromJson -}}
+      {{- with $filtered.items -}}
+        {{- $rendered := include "helpers.tplvalues.render" (dict "value" . "context" $ctx) -}}
+        {{- if $rendered -}}{{- $parts = append $parts $rendered -}}{{- end -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
-  {{- if and (kindIs "slice" $scope.extraVolumeMounts) $scope.extraVolumeMounts -}}
-    {{- $parts = append $parts (include "helpers.tplvalues.render" (dict "value" $scope.extraVolumeMounts "context" $ctx)) -}}
-  {{- end -}}
 {{- end -}}
-{{- $rendered := include "helpers.volumes.renderResolved" (dict "entries" $maps.entries "listParts" $parts "identity" "mountPath" "kind" "volumeMount" "context" $ctx) -}}
-{{- if and .validate .validate.volumes .validate.volumes.disabledNames -}}
-  {{- $_ := include "helpers.volumes.validateMountRefs" (dict "mountsYaml" $rendered "disabledNames" .validate.volumes.disabledNames "retainedNames" .validate.volumes.retainedNames "workload" .validate.workload "container" .validate.container) -}}
-{{- end -}}
-{{- $rendered -}}
+{{- include "helpers.volumes.renderResolved" (dict "entries" $entries "listParts" $parts "identity" "mountPath" "kind" "volumeMount" "context" $ctx) -}}
 {{- end -}}
 
 {{- define "helpers.pod" -}}
@@ -1217,7 +1176,6 @@ imagePullSecrets:
 {{- $diagnosticEnabled = or $.Values.diagnosticMode.enabled $.Values.diagnosticMode.enbled -}}
 {{- end -}}
 {{- with .value -}}
-{{- $podVolumes := include "helpers.volumes.renderPodVolumes" (dict "value" . "general" $general "context" $) | fromJson -}}
 {{- $serviceAccountName := "" -}}
 {{- if .serviceAccountName -}}
 {{- $serviceAccountName = include "helpers.tplvalues.render" (dict "value" .serviceAccountName "context" $) -}}
@@ -1316,11 +1274,11 @@ terminationGracePeriodSeconds: {{ .terminationGracePeriodSeconds }}
 initContainers:
 {{- range $index, $container := $initContainers }}
   {{- $containerName := get $container "name" -}}
-  {{- $resolvedContainerName := printf "%s-init-%d" $name $index -}}
-  {{- if $containerName -}}
-    {{- $resolvedContainerName = include "helpers.tplvalues.render" (dict "value" $containerName "context" $) -}}
+  {{- if $containerName }}
+- name: {{ include "helpers.tplvalues.render" (dict "value" $containerName "context" $) }}
+  {{- else }}
+- name: {{ printf "%s-init-%d" $name $index }}
   {{- end }}
-- name: {{ $resolvedContainerName }}
   image: {{ include "helpers.workloads.containerImage" (dict "container" $container "context" $) }}
   imagePullPolicy: {{ get $container "imagePullPolicy" | default $.Values.defaultImagePullPolicy }}
   {{- if get $container "stdin" }}
@@ -1371,7 +1329,7 @@ initContainers:
   {{- else if $.Values.generic.resources }}
   resources: {{- include "helpers.tplvalues.render" (dict "value" $.Values.generic.resources "context" $) | nindent 4 }}
   {{- end }}
-  volumeMounts: {{- include "helpers.volumes.renderVolumeMounts" (dict "value" $container "general" $general "context" $ "validate" (dict "volumes" $podVolumes "workload" $name "container" $resolvedContainerName)) | nindent 4 }}
+  volumeMounts: {{- include "helpers.volumes.renderVolumeMounts" (dict "value" $container "general" $general "context" $) | nindent 4 }}
 {{- end }}
 {{- end }}
 {{- $containers := fromYamlArray (include "helpers.workloads.containerEntries" (dict "value" .containers)) | default list -}}
@@ -1379,11 +1337,11 @@ initContainers:
 containers:
 {{- range $index, $container := $containers }}
   {{- $containerName := get $container "name" -}}
-  {{- $resolvedContainerName := printf "%s-%d" $name $index -}}
-  {{- if $containerName -}}
-    {{- $resolvedContainerName = include "helpers.tplvalues.render" (dict "value" $containerName "context" $) -}}
+  {{- if $containerName }}
+- name: {{ include "helpers.tplvalues.render" (dict "value" $containerName "context" $) }}
+  {{- else }}
+- name: {{ printf "%s-%d" $name $index }}
   {{- end }}
-- name: {{ $resolvedContainerName }}
   image: {{ include "helpers.workloads.containerImage" (dict "container" $container "context" $) }}
   imagePullPolicy: {{ get $container "imagePullPolicy" | default $.Values.defaultImagePullPolicy }}
   {{- if get $container "stdin" }}
@@ -1434,9 +1392,9 @@ containers:
   {{- else if $.Values.generic.resources }}
   resources: {{- include "helpers.tplvalues.render" (dict "value" $.Values.generic.resources "context" $) | nindent 4 }}
   {{- end }}
-  volumeMounts: {{- include "helpers.volumes.renderVolumeMounts" (dict "value" $container "general" $general "context" $ "validate" (dict "volumes" $podVolumes "workload" $name "container" $resolvedContainerName)) | nindent 4 }}
+  volumeMounts: {{- include "helpers.volumes.renderVolumeMounts" (dict "value" $container "general" $general "context" $) | nindent 4 }}
 {{- end }}
 {{- end }}
-volumes: {{- $podVolumes.yaml | nindent 2 }}
+volumes: {{- include "helpers.volumes.renderVolume" (dict "value" . "general" $general "context" $) | nindent 2 }}
 {{- end }}
 {{- end -}}

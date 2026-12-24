@@ -50,13 +50,6 @@ tests:
             - {name: kerberos-keytab, mountPath: /etc/keytab, readOnly: true, subPath: keytab}
             - {name: overlay-toggle, mountPath: /var/overlay}
             - {name: shared, mountPath: /var/shared}
-      - equal:
-          path: spec.template.spec.initContainers[0].volumeMounts
-          value:
-            - {name: kerberos-typed, mountPath: /etc/kerberos, readOnly: true}
-            - {name: kerberos-keytab, mountPath: /etc/keytab, readOnly: true, subPath: keytab}
-            - {name: overlay-toggle, mountPath: /var/overlay}
-            - {name: shared, mountPath: /var/shared}
 
   - it: suppresses inherited map entries across scopes, keeps list order, and skips required templates in disabled entries
     template: templates/workloads/deployment.yml
@@ -103,7 +96,7 @@ tests:
           path: spec.template.spec.containers[1].volumeMounts
           value: []
 
-  - it: avoids list-to-map collisions and allows a retained volume to supply a disabled map volume name
+  - it: avoids list-to-map collisions when a map volume or mount is disabled
     template: templates/workloads/deployment.yml
     set:
       generic:
@@ -155,7 +148,7 @@ tests:
       - notExists:
           path: spec.template.metadata.annotations["checksum/configmap-cm-map-off"]
 
-  - it: leaves legacy extraVolumeMounts unfiltered and preserves its disabled field
+  - it: filters disabled entries and strips disabled in legacy extraVolumeMounts
     template: templates/workloads/deployment.yml
     set:
       deployments.api:
@@ -164,34 +157,13 @@ tests:
         containers:
           app:
             extraVolumeMounts:
-              - {name: first, mountPath: /legacy-alias, disabled: true}
+              - {name: first, mountPath: /legacy-off, disabled: true}
+              - {name: first, mountPath: /legacy-on, disabled: false}
     asserts:
       - equal:
           path: spec.template.spec.containers[0].volumeMounts
           value:
-            - {name: first, mountPath: /legacy-alias, disabled: true}
-
-  - it: fails when a main container mount references a disabled map volume
-    template: templates/workloads/deployment.yml
-    set:
-      generic.extraVolumes.kerberos: {disabled: true, emptyDir: {}}
-      deployments.api.containers.app.volumeMounts:
-        /etc/krb: {name: kerberos}
-    asserts:
-      - failedTemplate:
-          errorMessage: 'workload "api" container "app": volumeMount "/etc/krb" references volume "kerberos" which was disabled'
-
-  - it: fails when an init container extraVolumeMounts entry references a disabled list volume
-    template: templates/workloads/deployment.yml
-    set:
-      generic.extraVolumes:
-        - {name: kerberos-list, disabled: true, emptyDir: {}}
-      deployments.api.initContainers.setup.extraVolumeMounts:
-        - {name: kerberos-list, mountPath: /etc/krb-init}
-      deployments.api.containers.app: {}
-    asserts:
-      - failedTemplate:
-          errorMessage: 'workload "api" container "setup": volumeMount "/etc/krb-init" references volume "kerberos-list" which was disabled'
+            - {name: first, mountPath: /legacy-on}
 
   - it: rejects invalid disabled types and null via schema across volume and mount forms
     template: templates/workloads/deployment.yml
@@ -264,3 +236,15 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'workload volumes\["cache"\]: disabled must be a boolean or string, got (int|float64)'
+
+  - it: preserves legacy resource-level disabled behavior in YAML-string jobs
+    template: templates/batch/job.yml
+    set:
+      jobs: |
+        migrate:
+          disabled: "true"
+          containers:
+            app: {}
+    asserts:
+      - hasDocuments:
+          count: 0

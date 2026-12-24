@@ -387,14 +387,7 @@ Helm merges maps from different values files recursively at the same path. This 
 
 Lists still work at their existing scopes, including `extraVolumeMounts`. Retained map entries appear after list entries, sorted by key. A map entry and a rendered list item cannot share a volume name or mount path. Map overrides and `null` never modify list items. Automatic rollout checksums track retained typed map volumes under the same rules as typed lists.
 
-Conditional `disabled` rules (`volumes`, `extraVolumes`, and `volumeMounts` in list or map form):
-
-- Accepts a boolean or a Helm template string trimming to lowercase `true` or `false` (absent behaves as `false`; JSON Schema rejects literal `null`, while YAML-string workloads treat `null` as `false` to match `helpers.resources.isEnabled`).
-- Disabled entries are omitted without evaluating templates in their other fields and excluded from list-to-map collision checks and typed volume rollout checksums; retained entries render without `disabled`.
-- For maps, scope overrides and `null` removals resolve before evaluating `disabled` (a disabled winning entry suppresses the inherited key without falling back).
-- Same-path multi-file overlays merge fields before scope resolution (allowing `disabled: false` to re-enable an entry or `{disabled: true}` to disable it), whereas cross-scope map overrides replace the entire entry, requiring mandatory fields (`type` in `volumes`, `name` in `volumeMounts`) or literal `null` for unconditional removal.
-- Rendering fails with workload, container, volume name, and mount path details if any rendered container mount (including from `extraVolumeMounts` or `initContainers`) references a volume removed by `disabled` and no other retained volume in `spec.volumes` supplies that name. For disabled list volumes, this check compares the literal `name` field without evaluating templates; StatefulSet `volumeClaimTemplates` are out of scope (use literal `null` removal when dropping an inherited map volume in favor of a claim template).
-- The deprecated `extraVolumeMounts` alias remains unfiltered and does not evaluate or strip `disabled`.
+`volumes`, `extraVolumes`, `volumeMounts`, and `extraVolumeMounts` entries (list items and map entries) accept `disabled`: a boolean or a template string that renders to lowercase `true` or `false`. Disabled entries are dropped before their other fields are rendered and are ignored by collision checks and rollout checksums. For maps, `disabled` is evaluated on the entry that wins scope resolution, so a disabled override hides the inherited entry. Like `null`, disabling a volume does not remove its mounts.
 
 ### Workload-Specific Fields
 
@@ -766,10 +759,10 @@ These reusable definitions are referenced across multiple value blocks and match
 | `baseWorkloadGeneral` | `deploymentsGeneral`, `daemonSetsGeneral`, `podsGeneral`, `statefulSetsGeneral`, `jobsGeneral`, `cronJobsGeneral`, `hooksGeneral` | Same fields as `baseWorkload`, plus `inheritSharedEnvironment`, container mounts (`volumeMounts`, list-only `extraVolumeMounts`) and environment defaults (`env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, `envsFromSecret`). The `resources` field on a `*General` object sets the default container resources for all workloads in that family, overriding `generic.resources` but overridden by container-level `resources`. |
 | `workloadContainer` | each item in `containers` and `initContainers` | `name`, `image`, `imageTag`, `imagePullPolicy`, `restartPolicy`, `terminationMessagePath`, `terminationMessagePolicy`, `command`, `args`, `env`, `envFrom`, `envConfigmaps`, `envSecrets`, `envsFromConfigmap`, `envsFromSecret`, `ports`, `lifecycle`, `startupProbe`, `livenessProbe`, `readinessProbe`, `resources`, `securityContext`, `volumeMounts`, `extraVolumeMounts`, `stdin`, `tty` |
 | `workloadContainerListOrMap` | `containers`, `initContainers` | `array` of `workloadContainer` or `map` of `<containerKey> -> workloadContainer`. |
-| `typedVolume` / `typedVolumeList` | Family and workload `volumes` lists | `name`, `type`, `originalName`, `defaultMode`, `items`, `sources`, `sizeLimit`, `medium`, `disabled` (`boolean \| string`). The `generic.volumes` list branch stays free-form for compatibility while validating `disabled`. |
-| `typedVolumeMap` | `generic`, family, and workload `volumes` maps | Keyed by volume name. Each entry is `null` or a `typedVolume` (including optional `disabled`) with `type` set to `configMap`, `secret`, `pvc`, `emptyDir`, or `projected`. |
-| `rawVolumeListOrMap` | `generic`, family, and workload `extraVolumes` | Native volume list or map keyed by volume name; list items and map entries accept optional `disabled` (`boolean \| string`), and map entries also accept `null`. |
-| `volumeMountListOrMap` | `generic`, family, and container `volumeMounts` | Native mount list or map keyed by mount path; list items and map entries accept optional `disabled` (`boolean \| string`), and map entries accept an object with a non-empty volume `name` or `null`. |
+| `typedVolume` / `typedVolumeList` | Family and workload `volumes` lists | `name`, `type`, `originalName`, `defaultMode`, `items`, `sources`, `sizeLimit`, `medium`, `disabled`. `generic.volumes` keeps its free-form array schema for compatibility while validating `disabled`. |
+| `typedVolumeMap` | `generic`, family, and workload `volumes` maps | Keyed by volume name. Each entry is `null` or a `typedVolume` with `type` set to `configMap`, `secret`, `pvc`, `emptyDir`, or `projected`. |
+| `rawVolumeListOrMap` | `generic`, family, and workload `extraVolumes` | Native volume list or map keyed by volume name; entries accept `disabled`, and map entries accept a volume object or `null`. |
+| `volumeMountListOrMap` | `generic`, family, and container `volumeMounts` | Native mount list or map keyed by mount path; entries accept `disabled`, and map entries accept an object with a non-empty volume `name` or `null`. |
 
 ## Included Values Files
 
