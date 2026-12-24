@@ -413,44 +413,21 @@ false
 {{ toYaml $entries }}
 {{- end -}}
 
-{{- define "helpers.conditions.isDisabled" -}}
-{{- $entry := .entry | default "entry" -}}
-{{- if not (hasKey .item "disabled") -}}
-  false
-{{- else -}}
-  {{- $val := get .item "disabled" -}}
-  {{- if kindIs "bool" $val -}}
-    {{- if $val }}true{{ else }}false{{ end -}}
-  {{- else if kindIs "string" $val -}}
-    {{- $rendered := tpl $val .context | trim -}}
-    {{- if or (eq $rendered "true") (eq $rendered "false") -}}
-      {{- $rendered -}}
-    {{- else -}}
-      {{- fail (printf "%s: disabled must evaluate to lowercase \"true\" or \"false\", got %q" $entry $rendered) -}}
-    {{- end -}}
-  {{- else -}}
-    {{- fail (printf "%s: disabled must be a boolean or string, got %s" $entry (kindOf $val)) -}}
-  {{- end -}}
-{{- end -}}
-{{- end -}}
-
 {{- define "helpers.workloads.validateEnvMapObject" -}}
 {{- $key := .key -}}
 {{- $value := .value -}}
-{{- range $field, $_ := $value -}}
-  {{- if not (has $field (list "value" "valueFrom" "disabled")) -}}
-    {{- fail (printf "env: variable %q has unsupported field %q" $key $field) -}}
-  {{- end -}}
+{{- with without (keys $value | sortAlpha) "value" "valueFrom" "disabled" -}}
+  {{- fail (printf "env: variable %q has unsupported field %q" $key (first .)) -}}
 {{- end -}}
-{{- $hasValue := and (hasKey $value "value") (not (kindIs "invalid" (get $value "value"))) -}}
-{{- $hasValueFrom := and (hasKey $value "valueFrom") (not (kindIs "invalid" (get $value "valueFrom"))) -}}
+{{- $hasValue := not (kindIs "invalid" $value.value) -}}
+{{- $hasValueFrom := not (kindIs "invalid" $value.valueFrom) -}}
 {{- if and $hasValue $hasValueFrom -}}
   {{- fail (printf "env: variable %q cannot set both value and valueFrom" $key) -}}
 {{- else if not (or $hasValue $hasValueFrom) -}}
   {{- fail (printf "env: variable %q must set either value or valueFrom" $key) -}}
-{{- else if and $hasValue (not (kindIs "string" (get $value "value"))) -}}
+{{- else if and $hasValue (not (kindIs "string" $value.value)) -}}
   {{- fail (printf "env: variable %q field value must be a string" $key) -}}
-{{- else if and $hasValueFrom (or (not (kindIs "map" (get $value "valueFrom"))) (eq (len (get $value "valueFrom")) 0)) -}}
+{{- else if and $hasValueFrom (not (and (kindIs "map" $value.valueFrom) $value.valueFrom)) -}}
   {{- fail (printf "env: variable %q field valueFrom must be a non-empty object" $key) -}}
 {{- end -}}
 {{- end -}}
@@ -458,47 +435,62 @@ false
 {{- define "helpers.workloads.renderDirectEnvs" -}}
 {{- $ctx := .context -}}
 {{- $seen := dict -}}
+{{- $chunks := list -}}
 {{- range $scopeEnv := .envs -}}
   {{- if kindIs "map" $scopeEnv -}}
     {{- range $key, $value := $scopeEnv -}}
+      {{- /* Reject empty keys even when null or disabled, matching JSON Schema minLength: 1. */ -}}
       {{- if eq $key "" }}{{- fail "env: variable name must not be empty" }}{{- end -}}
-      {{- if kindIs "invalid" $value }}{{- continue }}{{- end -}}
-      {{- $entry := dict "value" $value -}}
-      {{- if kindIs "map" $value -}}
+      {{- if not (kindIs "invalid" $value) -}}
+        {{- if kindIs "string" $value -}}
+          {{- $value = dict "value" $value -}}
+        {{- else if not (or (kindIs "map" $value) (kindIs "slice" $value)) -}}
+          {{- $value = dict "value" (include "helpers.tostring" (dict "value" $value)) -}}
+        {{- end -}}
+        {{- if not (kindIs "map" $value) -}}
+          {{- fail (printf "env: variable %q must be a string, null, or an object with value or valueFrom" $key) -}}
+        {{- end -}}
         {{- $_ := include "helpers.workloads.validateEnvMapObject" (dict "key" $key "value" $value) -}}
-        {{- if eq "true" (include "helpers.conditions.isDisabled" (dict "item" $value "context" $ctx "entry" (printf "env: variable %q" $key))) }}{{- continue }}{{- end -}}
-        {{- $entry = $value -}}
-      {{- else if not (kindIs "string" $value) -}}
-        {{- fail (printf "env: variable %q must be a string, null, or an object with value or valueFrom" $key) -}}
+        {{- if eq "true" (include "helpers.resources.isEnabled" (dict "value" $value "context" $ctx "entry" (printf "env: variable %q" $key))) -}}
+          {{- $name := $key -}}
+          {{- if contains "{{" $key }}{{- $name = include "helpers.tplvalues.render" (dict "value" $key "context" $ctx) }}{{- end -}}
+          {{- if not $name }}{{- fail (printf "env: variable name %q renders to an empty string" $key) }}{{- end -}}
+          {{- if hasKey $seen $name }}{{- fail (printf "env: variable names %q and %q both render to %q" (get $seen $name) $key $name) }}{{- end -}}
+          {{- $_ := set $seen $name $key -}}
+          {{- if $value.valueFrom -}}
+            {{- $chunks = append $chunks (printf "- name: %s\n  valueFrom:%s" ($name | quote) (include "helpers.tplvalues.render" (dict "value" $value.valueFrom "context" $ctx) | nindent 4)) -}}
+          {{- else -}}
+            {{- $chunks = append $chunks (printf "- name: %s\n  value: %s" ($name | quote) (include "helpers.tplvalues.render" (dict "value" $value.value "context" $ctx) | quote)) -}}
+          {{- end -}}
+        {{- end -}}
       {{- end -}}
-      {{- $name := $key -}}
-      {{- if contains "{{" $key }}{{- $name = tpl $key $ctx }}{{- end -}}
-      {{- if not $name }}{{- fail (printf "env: variable name %q renders to an empty string" $key) }}{{- end -}}
-      {{- if hasKey $seen $name }}{{- fail (printf "env: variable names %q and %q both render to %q" (get $seen $name) $key $name) }}{{- end -}}
-      {{- $_ := set $seen $name $key }}
-- name: {{ $name | quote }}
-      {{- if $entry.valueFrom }}
-  valueFrom: {{- include "helpers.tplvalues.render" (dict "value" $entry.valueFrom "context" $ctx) | nindent 4 }}
-      {{- else }}
-  value: {{ tpl $entry.value $ctx | quote }}
-      {{- end }}
     {{- end -}}
   {{- else if kindIs "slice" $scopeEnv -}}
     {{- $items := list -}}
     {{- range $idx, $item := $scopeEnv -}}
       {{- if kindIs "map" $item -}}
-        {{- if eq "true" (include "helpers.conditions.isDisabled" (dict "item" $item "context" $ctx "entry" (printf "env[%d]" $idx))) }}{{- continue }}{{- end -}}
-        {{- $item = omit $item "disabled" -}}
+        {{- if eq "true" (include "helpers.resources.isEnabled" (dict "value" $item "context" $ctx "entry" (printf "env[%d]" $idx))) -}}
+          {{- $items = append $items (omit $item "disabled") -}}
+        {{- end -}}
+      {{- else -}}
+        {{- $items = append $items $item -}}
       {{- end -}}
-      {{- $items = append $items $item -}}
     {{- end -}}
-    {{- with $items }}
-{{ include "helpers.tplvalues.render" (dict "value" . "context" $ctx) }}
+    {{- with $items -}}
+      {{- $chunks = append $chunks (include "helpers.tplvalues.render" (dict "value" . "context" $ctx) | trimAll "\n") -}}
+    {{- end -}}
+  {{- else if kindIs "string" $scopeEnv -}}
+    {{- if $scopeEnv -}}
+      {{- $rendered := include "helpers.tplvalues.render" (dict "value" $scopeEnv "context" $ctx) | trimAll "\n" -}}
+      {{- if trim $rendered -}}
+        {{- $chunks = append $chunks $rendered -}}
+      {{- end -}}
     {{- end -}}
   {{- else if not (kindIs "invalid" $scopeEnv) -}}
     {{- fail (printf "env: expected a list or map, got %s" (kindOf $scopeEnv)) -}}
   {{- end -}}
 {{- end -}}
+{{- join "\n" $chunks -}}
 {{- end -}}
 
 {{- define "helpers.workloads.envs" -}}
@@ -507,15 +499,15 @@ false
 {{- $v := .value | default dict -}}
 {{- $envs := list $general.env $v.env -}}
 {{- if and (kindIs "map" $general.env) (kindIs "map" $v.env) -}}
-  {{- $family := dict -}}
-  {{- $containerOnly := dict -}}
-  {{- range $key, $value := $general.env }}{{- $_ := set $family $key $value -}}{{- end -}}
-  {{- range $key, $value := $v.env -}}
-    {{- if hasKey $family $key -}}{{- $_ := set $family $key $value -}}{{- else -}}{{- $_ := set $containerOnly $key $value -}}{{- end -}}
-  {{- end -}}
-  {{- $envs = list $family $containerOnly -}}
+{{- $family := dict -}}
+{{- $containerOnly := dict -}}
+{{- range $key, $value := $general.env }}{{ $_ := set $family $key $value }}{{ end -}}
+{{- range $key, $value := $v.env -}}
+{{- if hasKey $family $key }}{{ $_ := set $family $key $value }}{{ else }}{{ $_ := set $containerOnly $key $value }}{{ end -}}
 {{- end -}}
-{{- $direct := include "helpers.workloads.renderDirectEnvs" (dict "envs" $envs "context" $ctx) | trimPrefix "\n" -}}
+{{- $envs = list $family $containerOnly -}}
+{{- end -}}
+{{- $direct := include "helpers.workloads.renderDirectEnvs" (dict "envs" $envs "context" $ctx) -}}
 {{- if or $general.envsFromConfigmap $v.envsFromConfigmap $general.envsFromSecret $v.envsFromSecret $direct -}}
 env:
 {{- with $general.envsFromConfigmap }}
@@ -684,7 +676,27 @@ Resolve container image reference: `<image>:<tag>` with both parts coerced to st
 
 {{- define "helpers.resources.isEnabled" -}}
 {{- $value := .value | default dict -}}
-{{- if and $value (not ($value.disabled | default false)) -}}true{{- else -}}false{{- end -}}
+{{- $enabled := false -}}
+{{- if $value -}}
+  {{- $val := false -}}
+  {{- if hasKey $value "disabled" }}{{- $val = get $value "disabled" -}}{{- end -}}
+  {{- if kindIs "invalid" $val -}}
+    {{- $val = false -}}
+  {{- else if kindIs "string" $val -}}
+    {{- if not .context -}}
+      {{- fail (printf "%s: disabled must be a boolean, got string" (.entry | default "resource")) -}}
+    {{- end -}}
+    {{- $val = include "helpers.tplvalues.render" (dict "value" $val "context" .context) | trim -}}
+    {{- if not (has $val (list "true" "false")) -}}
+      {{- fail (printf "%s: disabled must evaluate to lowercase \"true\" or \"false\", got %q" (.entry | default "resource") $val) -}}
+    {{- end -}}
+    {{- $val = eq $val "true" -}}
+  {{- else if not (kindIs "bool" $val) -}}
+    {{- fail (printf "%s: disabled must be a boolean or string, got %s" (.entry | default "resource") (kindOf $val)) -}}
+  {{- end -}}
+  {{- $enabled = not $val -}}
+{{- end -}}
+{{- $enabled -}}
 {{- end -}}
 
 {{/*
